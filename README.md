@@ -987,6 +987,9 @@ Flags:
   if set, otherwise generates a seed. Rejected for a rotation that generates no
   new key (a bare `--stop-prerotation` reveal, or rotating to an external
   `--update-key`).
+  One seed derives the same update key every time. The rotation is refused
+  when any entry of the log already lists that key as an update key, or when
+  this entry reveals it, so use a new seed for each seeded rotation.
 - `-y`, `--yes` -- skip the confirmation prompt (rotation is hard to undo).
   Required when stdin is not interactive (scripts, cron), where the prompt
   cannot be asked.

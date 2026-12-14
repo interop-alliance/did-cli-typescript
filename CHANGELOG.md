@@ -6,6 +6,10 @@
 
 - `did create webvh` writes a new log under method version `did:webvh:1.1`
   (was `did:webvh:1.0`). Existing 1.0 logs keep working.
+- `rotate-keys --with-seed` refuses a seed-derived key that any entry of the
+  log already lists as an update key, or that the same entry reveals. A second
+  seeded rotation under one `SECRET_KEY_SEED` now exits 1 and leaves the log
+  and the update keys file unchanged.
 
 ### Added
 
