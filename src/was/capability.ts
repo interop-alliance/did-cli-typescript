@@ -93,7 +93,7 @@ export async function resolveCapabilityTarget({
     spaceUrl,
     did: didRef
   })
-  const handle = client.fromCapability(zcap)
+  const handle = await client.fromCapability(zcap)
   const base = { client, zcap, did: resolvedDid, url }
   // The handle's own shape implies the depth: a Resource carries
   // `collectionId`, a Collection carries `spaceUrl`, a Space carries neither.

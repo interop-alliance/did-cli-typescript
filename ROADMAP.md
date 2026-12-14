@@ -241,6 +241,40 @@ neither `ttl` nor `witness.threshold` from metadata, and `create` already
 parses `--witness-threshold` to an integer. A future `did webvh deactivate`
 command must stop pre-rotation with its own log entry before it deactivates.
 
+### CLI-32: Await `PwsClient.fromCapability` in `resolveCapabilityTarget`
+
+- status: todo
+- priority: medium
+- labels: deps, was
+- acceptance:
+  - [ ] `@interop/pws-client` is bumped from `^0.109.0` to `^0.112.0`
+  - [ ] `resolveCapabilityTarget` (`src/was/capability.ts`) awaits
+        `client.fromCapability(zcap)` before it reads the handle's shape
+  - [ ] The `fromCapability` stub in `src/commands/was.test.ts` returns a
+        promise, as the real method does
+  - [ ] Code and tests compile and pass against the three releases between
+        0.109.0 and 0.112.0
+  - [ ] The doc comment at the top of `src/was/capability.ts` still describes
+        the call correctly
+
+discovered-from: pws-client WCL-173 (2026-11-23). Wait for pws-client 0.112.0
+to be published to npm before starting.
+
+`PwsClient.fromCapability(zcap, options)` is async for every grant in that
+release. It returns `Promise<Space | Collection | Resource>`, and what it threw
+synchronously as `ValidationError` is now a rejection. A delegate may hold a
+grant whose targets are `did:webvh` DID URLs, and the client must fetch to
+dereference them. An https grant still resolves with no request. There is no
+compatibility shim.
+
+`resolveCapabilityTarget` is already async, so the change is one `await`. The
+`'collectionId' in handle` checks that follow would otherwise run against a
+promise and always report the Space depth. The `try`/`catch` around
+`spaceUrlOf` does not cover the new rejection, so a refused grant now surfaces
+as the client's own `ValidationError`. Decide whether the command should wrap
+it as it wraps the Space-root failure. The dependency is on `^0.109.0` today, so
+the bump also takes 0.110.0 and 0.111.0.
+
 ## Someday / Maybe
 
 Items with no current trigger; parked here so the active sections stay
