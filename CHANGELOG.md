@@ -1,5 +1,16 @@
 # History
 
+## 0.20.0 - TBD
+
+### Added
+
+- `vc issue` signs with an ML-DSA key. A stored DID whose `assertionMethod` key
+  is ML-DSA-44, ML-DSA-65 or ML-DSA-87 issues a `DataIntegrityProof` with the
+  `mldsa44-jcs-2024`, `mldsa65-jcs-2024` or `mldsa87-jcs-2024` cryptosuite of
+  `@interop/mldsa-signature`. The suite follows the key's parameter set, and
+  `--suite` accepts only that one. The credential is checked as JSON-LD before
+  signing, since the JCS suites do not process its contexts.
+
 ## 0.19.0 - 2026-12-14
 
 ### Changed
