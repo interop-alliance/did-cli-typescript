@@ -51,8 +51,8 @@ importers:
         specifier: ^17.9.5
         version: 17.9.5
       '@interop/ezcap':
-        specifier: ^7.9.0
-        version: 7.9.0
+        specifier: ^7.9.1
+        version: 7.9.1
       '@interop/jsonld':
         specifier: ^9.0.3
         version: 9.0.3
@@ -87,8 +87,8 @@ importers:
         specifier: ^5.5.0
         version: 5.5.0
       '@interop/zcap':
-        specifier: ^12.3.1
-        version: 12.3.1
+        specifier: ^12.3.2
+        version: 12.3.2
       '@scure/base':
         specifier: ^2.2.0
         version: 2.5.1
@@ -557,8 +557,8 @@ packages:
       react-native-get-random-values:
         optional: true
 
-  '@interop/ezcap@7.9.0':
-    resolution: {integrity: sha512-+mSaEPYN081yom4+PB7lQHHfJ+mX+QOBPkcpW2BJEqpPn+99U4oZ1GZua4WBRcjGLzZhl5vKbdsPD3ysrDrCJw==}
+  '@interop/ezcap@7.9.1':
+    resolution: {integrity: sha512-zL4f4Zd5D8wXWE6Ot5OtqGpOcJQf0oDL52+hs6xl6+mYhxVX76+VvrU7whEn22zy4UB3M7NEp7dGkwQ0rIhRRw==}
     engines: {node: '>=20.0'}
 
   '@interop/http-client@1.0.6':
@@ -663,8 +663,8 @@ packages:
     resolution: {integrity: sha512-qOm+yxMg4TY0t0wagxv81qB4PMeTA3ELwqLi8FS9PNw5NDtP+v9P/fQoJ+yLHhSfc7M+9wdVAlIJ1Ay1tgnjnA==}
     engines: {node: '>=24.0'}
 
-  '@interop/zcap@12.3.1':
-    resolution: {integrity: sha512-B0EolsaYNg0fEhdTIJ+KUkVcYkUE0ljYZBg4Elgxyu/QGTlMysQ4wvPGHFbrLMrxnEK7YYQIJsLdwaAAZR41DA==}
+  '@interop/zcap@12.3.2':
+    resolution: {integrity: sha512-ErCa8fDWEwPawrqdUfMeUmP/uh0KXewrrf5Cjx8oU8RGqmj/ObavEc7atakswlyUcYf8K11Mc9BI+kpJH4A3aA==}
     engines: {node: '>=24.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
@@ -2346,7 +2346,7 @@ snapshots:
     transitivePeerDependencies:
       - expo-crypto
 
-  '@interop/ezcap@7.9.0':
+  '@interop/ezcap@7.9.1':
     dependencies:
       '@interop/data-integrity-core': 8.16.0
       '@interop/data-integrity-proof': 3.6.1
@@ -2354,7 +2354,7 @@ snapshots:
       '@interop/http-client': 1.0.6
       '@interop/http-signature-zcap-invoke': 6.3.0
       '@interop/jsonld-signatures': 11.9.0
-      '@interop/zcap': 12.3.1
+      '@interop/zcap': 12.3.2
     transitivePeerDependencies:
       - expo-crypto
 
@@ -2432,13 +2432,13 @@ snapshots:
       '@interop/did-method-webvh': 5.24.0(@interop/data-integrity-core@8.16.0)
       '@interop/ed25519-signature': 7.4.0(@interop/jsonld-signatures@11.9.0)
       '@interop/edv-client': 17.9.5
-      '@interop/ezcap': 7.9.0
+      '@interop/ezcap': 7.9.1
       '@interop/http-client': 1.0.6
       '@interop/minimal-cipher': 7.11.1
       '@interop/storage-core': 0.48.0
       '@interop/vh-resource-log': 0.11.0(@interop/data-integrity-core@8.16.0)(@interop/storage-core@0.48.0)
       '@interop/x25519-key-agreement-key': 5.5.0
-      '@interop/zcap': 12.3.1
+      '@interop/zcap': 12.3.2
       '@noble/hashes': 2.5.0
       '@scure/base': 2.5.1
       json-canonicalize: 3.0.0
@@ -2537,7 +2537,7 @@ snapshots:
       '@interop/did-method-webvh': 5.24.0(@interop/data-integrity-core@8.16.0)
       '@interop/ed25519-signature': 7.4.0(@interop/jsonld-signatures@11.9.0)
       '@interop/ed25519-verification-key': 8.3.0
-      '@interop/ezcap': 7.9.0
+      '@interop/ezcap': 7.9.1
       '@interop/pws-client': 0.113.0(@interop/jsonld-signatures@11.9.0)
       '@interop/social-core': 0.8.1
       '@interop/vh-resource-log': 0.11.0(@interop/data-integrity-core@8.16.0)(@interop/storage-core@0.48.0)
@@ -2573,7 +2573,7 @@ snapshots:
       '@noble/curves': 2.5.0
       '@scure/base': 2.5.1
 
-  '@interop/zcap@12.3.1':
+  '@interop/zcap@12.3.2':
     dependencies:
       '@digitalbazaar/zcap-context': 2.0.1
       '@interop/data-integrity-core': 8.16.0

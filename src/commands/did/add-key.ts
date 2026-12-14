@@ -132,6 +132,17 @@ export async function runAddKeyForRef({
   // The id the new key gets in the document, set by `buildUpdate`.
   let newMethodId = ''
 
+  async function reloadKeys(): Promise<Record<string, unknown>> {
+    try {
+      return await loadDidKeys(targetDid)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw err
+      }
+      return {}
+    }
+  }
+
   async function saveKeys(): Promise<void> {
     await saveToDids({
       method: methodOf(targetDid),
@@ -188,11 +199,15 @@ export async function runAddKeyForRef({
     beforeAppend: async () => {
       keyPair.id = newMethodId
       keyPair.controller = targetDid
+      // Read again, so a key that another run saved since the first read
+      // stays in the file.
+      keys = await reloadKeys()
       keys[newMethodId] = await exportStoredKey(keyPair)
       await saveKeys()
     },
     onAppendFailed: async () => {
       // No entry lists the key, so its secret does not stay in the keys file.
+      keys = await reloadKeys()
       delete keys[newMethodId]
       await saveKeys()
     },
