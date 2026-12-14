@@ -256,9 +256,6 @@ the bump also takes 0.110.0 and 0.111.0.
   - [ ] `@interop/mldsa-multikey` types `export({ secretKey: true })` as
         carrying `secretSeedMultibase`, and the cast in `exportUpdateKey`
         (`src/keys/webvh-update.ts`) is removed
-  - [ ] `@interop/security-document-loader` registers the ML-DSA did:key
-        class in its default did:key headers, and `src/documentLoader.ts` no
-        longer rebuilds the did:key driver
   - [ ] `@interop/did-method-webvh` assigns the short key id as the
         verification method id fragment of an ML-DSA key. The id handling in
         `webvhVerificationMethod` (`src/commands/did/create.ts`) and in
@@ -285,6 +282,74 @@ The library also cannot check the type of a staged next update key, because a
 log entry carries only its hash. The CLI check that refuses to stage an Ed25519
 key after an ML-DSA one could move upstream if `updateDID` accepted the staged
 public keys and hashed them itself.
+
+### CLI-38: ML-DSA update keys for did:vh
+
+- status: todo
+- priority: medium
+- labels: ml-dsa, did, vh
+- acceptance:
+  - [ ] `did create vh --update-key-type ml-dsa-44|ml-dsa-65|ml-dsa-87` creates
+        a did:vh whose log entries carry an ML-DSA proof, and the stored log
+        resolves
+  - [ ] `did vh rotate-keys --update-key-type` accepts the ML-DSA types, for
+        pre-rotation and ordinary DIDs, and can move an Ed25519 did:vh to an
+        ML-DSA update key
+  - [ ] The document update commands (`add-key`, `replace-key`, `set-purpose`,
+        the service edits) append entries signed by an ML-DSA update key
+  - [ ] The update key honours `SECRET_KEY_SEED`, as it does for did:webvh
+  - [ ] The `mldsaUpdateKeys` flag in `LOG_METHODS` and
+        `DID_VH_UPDATE_KEY_TYPE_ERROR` (`src/commands/did/webvh-update.ts`) are
+        deleted, along with the test that expects the refusal
+  - [ ] The did:vh cases are added to the update key tests in
+        `src/commands/did-mldsa.test.ts`
+  - [ ] README and CHANGELOG no longer say did:vh is limited to Ed25519 update
+        keys
+
+discovered-from: CLI-36. That item limited ML-DSA update keys to did:webvh and
+had the CLI refuse them for did:vh. The refusal was an oversight.
+`@interop/did-method-webvh` permits ML-DSA-44, ML-DSA-65 and ML-DSA-87 update
+keys under did:vh 1.0, so the work is expected to be CLI-only. Confirm that the
+published version of the library carries that rule before starting.
+
+did:webvh raises a 1.0 log to 1.1 when an ML-DSA key is introduced. did:vh has
+a single method version, so that step has no did:vh counterpart.
+
+This item deletes the flag and the error that the fifth checklist item of
+CLI-37 proposes to read from the library. Whichever lands second drops that
+checklist item.
+
+## `key`
+
+### CLI-39: Implement `key export` and `key import`
+
+- status: todo
+- priority: medium
+- labels: key
+- acceptance:
+  - [ ] The export format is decided (see the open question below) and
+        documented in the README
+  - [ ] `key export <key>` writes the stored key pair, secret included, for
+        every type `key create` produces (Ed25519, ECDSA, X25519, ML-DSA). The
+        `// TODO: implement` stub in `runExport` (`src/commands/key.ts`) is gone
+  - [ ] `key export --public` writes the public half only
+  - [ ] `key import <file>` (and stdin) stores a key pair under the same file
+        name `key create --save` would have given it, and accepts `--handle`
+  - [ ] `key import` refuses to overwrite a stored key and rejects a file whose
+        public and secret halves do not match
+  - [ ] An exported key imports into an empty wallet and signs identically.
+        Tests cover the round trip for each key type
+
+`key export` is registered today but its action is a stub that prints a line
+and exits 0. There is no `key import` subcommand.
+
+Open question, to settle before coding: the export format. The plain option is
+the stored Multikey JSON as `key show` would print it with the secret included,
+which needs no new convention. A passphrase-protected export would be a new
+wire format and needs its own decision.
+
+Out of scope: exporting a DID together with its keys, and the
+`<did>.update-keys.json` files of a did:webvh or did:vh.
 
 ## Someday / Maybe
 
