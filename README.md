@@ -262,8 +262,8 @@ ML-DSA keys are serialized as Multikey. The secret half is the 32-byte seed, in
 An ML-DSA `publicKeyMultibase` is 1,700 to 3,500 characters long, so give a
 saved key a `--handle` and refer to it by that. The saved file is named after
 the key's short `zQm...` id (a SHA-256 multihash of the public key) instead of
-the full fingerprint. `did create` and `did add-key` cannot generate ML-DSA keys
-yet. `vc issue` signs with an ML-DSA key that a stored DID already holds.
+the full fingerprint. To sign with an ML-DSA key, create a DID that holds one
+(see [Create a DID](#create-a-did)).
 
 `--with-seed` and `SECRET_KEY_SEED` are supported. The key seed is derived per
 parameter set (see [Seed behavior](#seed-behavior)).
@@ -506,6 +506,25 @@ ECDSA works for `did create web --type ecdsa` and `did add-key --type ecdsa`
 too. Because ECDSA keys are not seed-derivable, `--with-seed` and
 `SECRET_KEY_SEED` are not supported with `--type ecdsa`.
 
+Pass `--type ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87` for a post-quantum ML-DSA
+key. This works for `did:key` and `did:web`:
+
+```
+./di did create key --type ml-dsa-65 --save --handle pq
+./di did create web --type ml-dsa-44 --url https://example.com
+```
+
+An ML-DSA `did:key` starts with `did:key:u` and is 1,700 to 3,500 characters
+long. Its verification method id is `<did>#vm`. Save it with a `--handle` and
+refer to it by that. The saved files are named `did:key:<zQm... key id>`, after
+the short id of the key, because the DID is too long for a file name. On a
+`did:web`, the verification method id fragment is that same short key id
+(`did:web:example.com#zQm...`). `--with-seed` and `SECRET_KEY_SEED` derive the
+same key as `key create` does for that type. For `did:webvh` and `did:vh`,
+`--type` names the document key (see
+[Create a did:webvh DID](#create-a-didwebvh-did)). `did:peer` does not take
+ML-DSA keys.
+
 To also include the secret key seed in the output (useful for re-deriving the
 same DID later), pass `--with-seed`:
 
@@ -601,7 +620,10 @@ DID saved to /home/user/.config/did-cli-wallet/dids/web/did:web:example.com.json
 }
 ```
 
-#### Add a key to a did:web DID
+#### Add a key to a DID
+
+`did add-key` works on a locally stored `did:web`, `did:webvh` or `did:vh` DID.
+The `did:webvh` and `did:vh` form is described at the end of this section.
 
 Add another verification key to an existing, locally stored `did:web` DID (the
 DID must have been saved with `did create web --save`). The new key is
@@ -633,6 +655,13 @@ By default the new key is Ed25519; pass `--type ecdsa` (with an optional
 ./di did add-key did:web:example.com --type ecdsa --curve p384
 ```
 
+Pass `--type ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87` to add an ML-DSA key. Its
+verification method id fragment is the short `zQm...` id of the key:
+
+```
+./di did add-key did:web:example.com --type ml-dsa-65 --purpose assertionMethod
+```
+
 Pass `--type x25519` to add an X25519 (Curve25519) key agreement key. X25519
 keys are encryption/key-exchange keys, not signing keys, so they are wired into
 the `keyAgreement` relationship only -- a `--purpose` other than `keyAgreement`
@@ -642,7 +671,7 @@ is rejected:
 ./di did add-key did:web:example.com --type x25519
 ```
 
-For Ed25519 and X25519 keys, the new key is derived from a seed. Pass
+For Ed25519, ML-DSA and X25519 keys, the new key is derived from a seed. Pass
 `--with-seed` to generate (and print) a fresh seed, or set `SECRET_KEY_SEED` to
 derive the key deterministically. See [Seed behavior](#seed-behavior). ECDSA
 keys are not seed-derivable, so `--with-seed` is not supported with
@@ -651,6 +680,30 @@ keys are not seed-derivable, so `--with-seed` is not supported with
 ```
 ./di did add-key did:web:example.com --with-seed
 ```
+
+On a `did:webvh` or `did:vh` DID, `did add-key` appends a log entry whose
+document lists the new key after the current ones. The key types are `ed25519`
+(the default) and the ML-DSA types. The new key's secret is saved in
+`<did>.keys.json` before the log entry is appended, so a failed save leaves the
+log untouched. The DID may be given as a metadata handle:
+
+```
+./di did add-key did:webvh:Qm...:example.com --type ml-dsa-65 \
+  --purpose assertionMethod --yes
+```
+
+An ML-DSA key gets the short `zQm...` id of the key as its verification method
+id fragment. An Ed25519 key gets a fragment in the mode of the document's first
+method (`short` or `multibase`). `--keep-old-key`, `--offline` and `-y` work as
+for `did webvh replace-key`, and when pre-rotation is armed the update-key
+ratchet is advanced as part of the change. With several keys in the document,
+`webvh replace-key` and `webvh set-purpose` take `--vm-id` to name the one to
+act on.
+
+With `SECRET_KEY_SEED` set, an Ed25519 key is derived from the seed, as the
+update key of `did create` is. `did add-key` refuses the new key when it is an
+update key of the DID, or its staged next update key. Unset the seed or use a
+different one.
 
 #### Create a did:webvh DID
 
@@ -702,8 +755,33 @@ Update keys saved to /home/user/.config/did-cli-wallet/dids/webvh/did:webvh:Qm..
 }
 ```
 
-Only Ed25519 update keys are supported (the `eddsa-jcs-2022` cryptosuite the
-method uses requires them), so `--type ecdsa` is rejected.
+`--type` names the document key. It is `ed25519` by default, and `ml-dsa-44`,
+`ml-dsa-65` or `ml-dsa-87` gives an ML-DSA document key. `--type ecdsa` is
+rejected.
+
+```
+./di did create webvh --url https://example.com --type ml-dsa-65 --save
+./di did create vh --type ml-dsa-44 --save
+```
+
+`--update-key-type` names the update keys, which sign the log entries. It is
+`ed25519` by default, and `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87` gives ML-DSA
+update keys. The log entry proofs then use the `mldsa44-jcs-2024`,
+`mldsa65-jcs-2024` or `mldsa87-jcs-2024` cryptosuite. With `--with-seed` or
+`SECRET_KEY_SEED`, the active update key is the key `key create` derives for
+that type.
+
+```
+./di did create webvh --url https://example.com --update-key-type ml-dsa-65 --save
+```
+
+A new `did:webvh` log is written under method version `did:webvh:1.1`, which
+permits ML-DSA update keys. That version follows an open specification pull
+request and may still change. `did:vh` permits Ed25519 update keys only, so it
+rejects any other `--update-key-type`.
+
+The verification method id fragment of an ML-DSA key is always the short
+`zQm...` id of the key, so `--vm-id-fragment` is rejected for it.
 
 A few more create-time options are recorded in the signed history-log
 `parameters`:
@@ -726,8 +804,9 @@ A few more create-time options are recorded in the signed history-log
 
 Three options shape the document verification method:
 
-- `--verification-key <publicKeyMultibase>` -- use an existing Ed25519 Multikey
-  public key (`z6Mk...`) instead of generating a document key. No secret is
+- `--verification-key <publicKeyMultibase>` -- use an existing Ed25519
+  (`z6Mk...`) or ML-DSA Multikey public key instead of generating a document
+  key. No secret is
   stored for it, so with `--save` the `<did>.keys.json` file is empty.
 - `--purpose <purpose...>` -- the verification relationships the document key
   is wired into. Allowed: `authentication`, `assertionMethod`,
@@ -886,6 +965,13 @@ Flags:
   to specific update key(s) by public key instead of generating a fresh one.
   Rejected while pre-rotation is armed, where the next keys are fixed by the
   prior commitment.
+- `--update-key-type <type>` -- the key type of the update key this rotation
+  generates: `ed25519`, `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`. Without it,
+  the new key keeps the type of the key it follows. An ML-DSA type raises a
+  `did:webvh:1.0` log to `did:webvh:1.1` in the same entry. Rejected when the
+  rotation generates no key, and for a `did:vh` with any type but `ed25519`.
+  Once an ML-DSA key signs an entry, every later entry needs an ML-DSA
+  signature, so the DID cannot move back to `ed25519`.
 - `--keep-old-key` -- retain the retired update key's secret in the sidecar
   instead of dropping it.
 - `--offline` -- skip the fast-forward check against the served log (see
@@ -902,12 +988,13 @@ Flags:
 
 #### Replace a did:webvh document verification key
 
-Swap the document verification method of a locally stored `did:webvh` DID for
-an external Ed25519 public key with `did webvh replace-key`. This appends a new
+Swap a document verification method of a locally stored `did:webvh` DID for
+an external Ed25519 or ML-DSA public key with `did webvh replace-key`. This appends a new
 entry whose document lists the new key in place of the old one; the old method
 is dropped. The new key is wired into the same verification relationships as
 the method it replaces, unless `--purpose` selects others, and the verification
 method id fragment mode chosen at creation (`short` or `multibase`) is kept.
+An ML-DSA key always gets the short `zQm...` id of the key as its fragment.
 No secret is stored for the new key; a stored secret of the old key is removed
 from `<did>.keys.json`.
 
@@ -916,13 +1003,16 @@ from `<did>.keys.json`.
   --verification-key z6Mk... --yes
 ```
 
-The command expects the document to list exactly one verification method (as
-`did create webvh` produces). The DID may be given as a metadata handle.
+When the document lists several verification methods (see `did add-key`),
+`--vm-id` names the one to replace. The others are carried over unchanged. The
+DID may be given as a metadata handle.
 
 Flags:
 
-- `--verification-key <publicKeyMultibase>` -- the new Ed25519 Multikey public
-  key (`z6Mk...`); required.
+- `--verification-key <publicKeyMultibase>` -- the new Ed25519 (`z6Mk...`) or
+  ML-DSA Multikey public key; required.
+- `--vm-id <id>` -- the verification method to replace, by full id or by
+  fragment. Needed when the document lists several.
 - `--purpose <purpose...>` -- the verification relationships for the new key
   (default: those of the method being replaced).
 - `--keep-old-key` -- pre-rotation only: retain the retired update key's secret
@@ -943,7 +1033,7 @@ the server identity DID at the new public key:
 
 #### Change a did:webvh key's verification relationships
 
-Change the verification relationships of the document verification method of a
+Change the verification relationships of a document verification method of a
 locally stored `did:webvh` DID with `did webvh set-purpose`. This appends a new
 entry whose document lists the same key, under the same method id, in exactly
 the given relationships. `--purpose` is the full replacement set, so a
@@ -954,11 +1044,15 @@ relationship left out is dropped. The keys file is not touched.
   --purpose assertionMethod capabilityInvocation --yes
 ```
 
-The command expects the document to list exactly one verification method (as
-`did create webvh` produces), and refuses when the key is already listed under
-exactly the given relationships. The DID may be given as a metadata handle.
+When the document lists several verification methods, `--vm-id` names the one
+to change. The others are carried over unchanged. The command refuses when the
+key is already listed under exactly the given relationships. The DID may be
+given as a metadata handle.
 
 Flags:
+
+- `--vm-id <id>` -- the verification method to change, by full id or by
+  fragment. Needed when the document lists several.
 
 - `--purpose <purpose...>` -- the full set of verification relationships for
   the key (`authentication`, `assertionMethod`, `capabilityDelegation`,
@@ -1344,9 +1438,8 @@ suite of another parameter set is rejected:
 
 These suites canonicalize with JCS, so the credential is signed as plain JSON.
 `vc issue` checks the credential as JSON-LD before signing. A `@context` that
-cannot be loaded, or a term that no context defines, is rejected. `did create`
-and `did add-key` do not generate ML-DSA keys yet, and `vc verify` does not
-verify these proofs yet.
+cannot be loaded, or a term that no context defines, is rejected. `vc verify`
+does not verify these proofs yet.
 
 A saved `did:peer` DID (see `did create peer --save`) issues the same way. Pass
 `--did` as the long form, the short form (`did:peer:4zQm...`), or a handle. The

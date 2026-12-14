@@ -43,7 +43,9 @@ For `did:webvh` DIDs there are two more, alongside the above:
 - `~/.config/did-cli-wallet/dids/webvh/<did>.update-keys.json` -- the update
   (authorization) keys: the active key and, when key pre-rotation is on, the
   staged next key. These are distinct from the document signing keys in
-  `<did>.keys.json` and are what `did webvh rotate-keys` advances.
+  `<did>.keys.json` and are what `did webvh rotate-keys` advances. Each key
+  record holds `publicKeyMultibase` and its secret: `secretKeyMultibase` for
+  an Ed25519 key, `secretSeedMultibase` for an ML-DSA key.
 
 `did:vh` DIDs are stored under `dids/vh/` with the same five files as
 `did:webvh` (`<did>.json`, `.keys.json`, `.meta.json`, `.jsonl`,
@@ -54,6 +56,12 @@ short form (`did:peer:4zQm....json`, `.keys.json`, `.meta.json`) because a long
 form is over 800 characters and exceeds the 255-byte file name limit. The
 stored document keeps the long form as its `id`, and listings report that
 long form rather than the file name.
+
+An ML-DSA `did:key` is also stored under a short name. The DID is 1,700 to
+3,500 characters long, so its files are named `did:key:<key id>` (`.json`,
+`.keys.json`, `.meta.json`). The key id is the short `zQm...` id of the public
+key, the same one a saved ML-DSA key uses. The stored document keeps the full
+DID as its `id`, and listings report the full DID.
 
 To see these paths at runtime for a specific DID (rather than reconstructing
 them by hand), run `di did meta <did>`: it prints a `Location:` block listing

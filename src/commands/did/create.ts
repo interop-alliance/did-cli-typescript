@@ -9,9 +9,15 @@ import type { AbstractKeyPair } from '@interop/data-integrity-core'
 import { driver } from '@interop/did-method-key'
 import * as didPeer from '@interop/did-method-peer'
 import * as didWeb from '@interop/did-web-resolver'
-import { type DataIntegrityProofPurpose } from '@interop/did-method-webvh'
+import {
+  DID_PLACEHOLDER,
+  METHOD_PROTOCOL_V1_1,
+  type DataIntegrityProofPurpose,
+  type VerificationMethod
+} from '@interop/did-method-webvh'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import * as EcdsaMultikey from '@interop/ecdsa-multikey'
+import * as MldsaMultikey from '@interop/mldsa-multikey'
 import type { IDidDocument } from '@interop/data-integrity-core'
 import {
   loadDidDocument,
@@ -28,11 +34,24 @@ import {
   warnIfNotVcIssuanceCapable
 } from '../../keys/ecdsa.js'
 import { exportStoredKey } from '../../keys/export.js'
+import {
+  generateMldsaKey,
+  isMldsaPublicKeyMultibase,
+  normalizeMldsaAlgorithm,
+  SUPPORTED_MLDSA_TYPES
+} from '../../keys/mldsa.js'
 import { deriveSeed } from '../../keys/seed.js'
 import { generateX25519Key } from '../../keys/x25519.js'
-import { exportUpdateKey, generateStagedKey } from '../../keys/webvh-update.js'
+import {
+  exportUpdateKey,
+  generateStagedKey,
+  generateUpdateKey,
+  parseUpdateKeyType,
+  type UpdateKeyType
+} from '../../keys/webvh-update.js'
 import { requireSaveForMetaFlags } from '../collection-command.js'
 import {
+  DID_VH_UPDATE_KEY_TYPE_ERROR,
   logMethodFor,
   makeWebvhEntrySigner,
   persistUpdateKeysSidecar
@@ -88,27 +107,76 @@ export function parseWebvhPurposes(
 }
 
 /**
- * Validate a `--verification-key` value as an Ed25519 Multikey public key,
- * returning the public-only key pair. Throws with a user-facing message.
+ * The key pair of a did:webvh / did:vh document verification method: Ed25519
+ * or ML-DSA.
+ */
+type WebvhDocumentKey = Ed25519VerificationKey | MldsaMultikey.MldsaKeyPair
+
+/**
+ * Validate a `--verification-key` value as an Ed25519 or ML-DSA Multikey
+ * public key, returning the public-only key pair. Throws with a user-facing
+ * message.
  *
  * @param verificationKey {string}
- * @returns {Promise<Ed25519VerificationKey>}
+ * @returns {Promise<WebvhDocumentKey>}
  */
 export async function parseVerificationKey(
   verificationKey: string
-): Promise<Ed25519VerificationKey> {
+): Promise<WebvhDocumentKey> {
   try {
+    if (isMldsaPublicKeyMultibase({ publicKeyMultibase: verificationKey })) {
+      return await MldsaMultikey.MldsaKeyPairClass.from({
+        publicKeyMultibase: verificationKey
+      })
+    }
     return await Ed25519VerificationKey.from({
       publicKeyMultibase: verificationKey
     })
   } catch (err) {
     throw new Error(
       `Invalid --verification-key "${verificationKey}": ` +
-        'expected an Ed25519 Multikey public key (z6Mk...). ' +
+        'expected an Ed25519 (z6Mk...) or ML-DSA (ukC..., ukS..., uki...) ' +
+        'Multikey public key. ' +
         (err as Error).message,
       { cause: err }
     )
   }
+}
+
+/**
+ * Build the `verificationMethods` entry that lists a key in a did:webvh /
+ * did:vh document. An ML-DSA key gets an explicit id whose fragment is its
+ * short key id, because either library fragment mode would derive the id from
+ * the several-kilobyte public key. Any other key has no id here, and the
+ * library derives one in the `vmIdFragment` mode of the update.
+ *
+ * @param options {object}
+ * @param options.did {string}   The DID, or `DID_PLACEHOLDER` at creation.
+ * @param options.publicKeyMultibase {string}
+ * @param options.purposes {DataIntegrityProofPurpose[]}
+ * @returns {VerificationMethod}
+ */
+export function webvhVerificationMethod({
+  did,
+  publicKeyMultibase,
+  purposes
+}: {
+  did: string
+  publicKeyMultibase: string
+  purposes: DataIntegrityProofPurpose[]
+}): VerificationMethod {
+  const method: VerificationMethod = {
+    type: 'Multikey',
+    publicKeyMultibase,
+    purpose: purposes
+  }
+  if (isMldsaPublicKeyMultibase({ publicKeyMultibase })) {
+    const keyId = MldsaMultikey.publicKeyMultibaseToKeyId({
+      publicKeyMultibase
+    })
+    method.id = `${did}#${keyId}`
+  }
+  return method
 }
 
 /**
@@ -211,22 +279,31 @@ function rejectFlagsOutsideMethod({
  * did:peer.
  */
 type VerificationKeyPair =
-  Ed25519VerificationKey | Awaited<ReturnType<typeof EcdsaMultikey.generate>>
+  | Ed25519VerificationKey
+  | Awaited<ReturnType<typeof EcdsaMultikey.generate>>
+  | MldsaMultikey.MldsaKeyPair
+
+// The signing key types `did create` and `did add-key` generate, for `--help`
+// text and error messages.
+export const SUPPORTED_VERIFICATION_KEY_TYPES = `ed25519, ecdsa, ${SUPPORTED_MLDSA_TYPES}`
 
 /**
  * Generate the verification key pair for a new did:key, did:web, or did:peer
- * from the shared `--type`, `--curve`, and `--with-seed` options. Ed25519 keys
- * are derived from the seed; ECDSA keys are non-deterministic and reject
- * `--with-seed`. Prints the error and returns undefined when the options are
- * invalid.
+ * from the shared `--type`, `--curve`, and `--with-seed` options. Ed25519 and
+ * ML-DSA keys are derived from the seed; ECDSA keys are non-deterministic and
+ * reject `--with-seed`. An ML-DSA key also returns its short key id as
+ * `fragment`, the verification method id fragment to use where the method
+ * would otherwise repeat the several-kilobyte public key. Prints the error
+ * and returns undefined when the options are invalid.
  *
  * @param options {object}
- * @param options.type {string}   Key type (ed25519 or ecdsa).
+ * @param options.type {string}   Key type (ed25519, ecdsa, or an ML-DSA
+ *   parameter set).
  * @param options.curve {string}   ECDSA curve, for `--type ecdsa`.
  * @param [options.withSeed] {boolean}   Include/derive the secret key seed.
- * @returns {Promise<{ keyPair: VerificationKeyPair, secretKeySeed?: string, seedBytes?: Uint8Array } | undefined>}
+ * @returns {Promise<{ keyPair: VerificationKeyPair, fragment?: string, secretKeySeed?: string, seedBytes?: Uint8Array } | undefined>}
  */
-async function generateVerificationKeyPair({
+export async function generateVerificationKeyPair({
   type,
   curve,
   withSeed
@@ -237,6 +314,7 @@ async function generateVerificationKeyPair({
 }): Promise<
   | {
       keyPair: VerificationKeyPair
+      fragment?: string
       secretKeySeed?: string
       seedBytes?: Uint8Array
     }
@@ -260,9 +338,22 @@ async function generateVerificationKeyPair({
       }
       return { keyPair: await EcdsaMultikey.generate({ curve: resolvedCurve }) }
     }
-    default:
-      console.error(`Unknown key type: ${type}. Supported: ed25519, ecdsa`)
-      return undefined
+    default: {
+      const algorithm = normalizeMldsaAlgorithm({ type })
+      if (!algorithm) {
+        console.error(
+          `Unknown key type: ${type}. ` +
+            `Supported: ${SUPPORTED_VERIFICATION_KEY_TYPES}`
+        )
+        return undefined
+      }
+      const { secretKeySeed, seedBytes } = await deriveSeed({ withSeed })
+      const keyPair = await generateMldsaKey({ algorithm, seedBytes })
+      const fragment = MldsaMultikey.publicKeyMultibaseToKeyId({
+        publicKeyMultibase: keyPair.publicKeyMultibase
+      })
+      return { keyPair, fragment, secretKeySeed, seedBytes }
+    }
   }
 }
 
@@ -427,7 +518,9 @@ async function finishCreate({
  * @param [options.method] {string}   DID method: key (default), web, webvh,
  *   vh, or peer. The did:webvh options below other than `url` and `portable`
  *   apply to did:vh too.
- * @param options.type {string}   Key type (ed25519 or ecdsa).
+ * @param options.type {string}   Key type (ed25519, ecdsa, or an ML-DSA
+ *   parameter set). For did:webvh and did:vh it names the document key, and
+ *   ecdsa is rejected. did:peer rejects ML-DSA.
  * @param options.curve {string}   ECDSA curve, for --type ecdsa.
  * @param [options.url] {string}   HTTPS url (required for did:web/did:webvh).
  * @param [options.prerotation] {boolean}   Arm did:webvh key pre-rotation.
@@ -438,11 +531,14 @@ async function finishCreate({
  *   Rejected for did:vh.
  * @param [options.watcher] {string[]}   did:webvh watcher URLs.
  * @param [options.verificationKey] {string}   did:webvh external document key
- *   (Ed25519 `publicKeyMultibase`); no secret is generated or stored for it.
+ *   (Ed25519 or ML-DSA `publicKeyMultibase`); no secret is generated or
+ *   stored for it.
  * @param [options.purpose] {string[]}   did:webvh document key verification
  *   relationships (default: `DEFAULT_VERIFICATION_PURPOSES`).
  * @param [options.vmIdFragment] {string}   did:webvh verification method id
  *   fragment mode: short or multibase (default: the library default).
+ * @param [options.updateKeyType] {string}   did:webvh update key type:
+ *   ed25519 (default) or an ML-DSA parameter set. did:vh takes ed25519 only.
  * @param [options.keyAgreement] {boolean}   did:peer: also add an X25519
  *   keyAgreement key, derived from the secret key seed like `key create
  *   --type x25519` (random when no seed is in play).
@@ -465,6 +561,7 @@ export async function runCreate(options: {
   verificationKey?: string
   purpose?: string[]
   vmIdFragment?: string
+  updateKeyType?: string
   keyAgreement?: boolean
   withSeed?: boolean
   save?: boolean
@@ -516,6 +613,11 @@ export async function runCreate(options: {
           methods: webvh
         },
         {
+          flag: '--update-key-type',
+          value: options.updateKeyType,
+          methods: webvh
+        },
+        {
           flag: '--key-agreement',
           value: options.keyAgreement,
           methods: ['peer']
@@ -558,13 +660,15 @@ export async function runCreate(options: {
       if (!generated) {
         return 1
       }
-      const { keyPair, secretKeySeed } = generated
+      const { keyPair, fragment, secretKeySeed } = generated
 
       const didWebDriver = didWeb.driver()
       didWebDriver.use({ keyPairClass: Ed25519VerificationKey })
+      // Without a fragment the driver names the method after the key
+      // fingerprint and wires it into its default relationships.
       const { didDocument, keyPairs } = await didWebDriver.generate({
         url: options.url,
-        verificationKeyPair: keyPair
+        verificationMethods: [{ keyPair, fragment }]
       })
       return finishCreate({
         method: 'web',
@@ -584,12 +688,30 @@ export async function runCreate(options: {
         )
         return 1
       }
-      // The webvh library hardcodes the `eddsa-jcs-2022` cryptosuite, so
-      // only Ed25519 update keys are supported for now.
-      if (options.type !== 'ed25519') {
+      // `--update-key-type` selects the update keys, which sign the log
+      // entries. They are Ed25519 unless it names an ML-DSA type, which only
+      // did:webvh (from version 1.1) permits.
+      let updateKeyType: UpdateKeyType
+      try {
+        updateKeyType = parseUpdateKeyType(options.updateKeyType ?? 'ed25519')
+      } catch (err) {
+        console.error((err as Error).message)
+        return 1
+      }
+      if (
+        updateKeyType !== 'ed25519' &&
+        !logMethodFor(method).mldsaUpdateKeys
+      ) {
+        console.error(DID_VH_UPDATE_KEY_TYPE_ERROR)
+        return 1
+      }
+      // `--type` selects the document key, which may be Ed25519 or ML-DSA
+      // for either method.
+      const mldsaAlgorithm = normalizeMldsaAlgorithm({ type: options.type })
+      if (options.type !== 'ed25519' && !mldsaAlgorithm) {
         console.error(
-          `did:${method} only supports --type ed25519 (got ${options.type}); ` +
-            'the eddsa-jcs-2022 cryptosuite requires an Ed25519 key.'
+          `did:${method} only supports --type ed25519, ` +
+            `${SUPPORTED_MLDSA_TYPES} (got ${options.type}).`
         )
         return 1
       }
@@ -685,9 +807,10 @@ export async function runCreate(options: {
       // Document verification key V, decoupled from the update keys so
       // that rotating the update key never disturbs the document. With
       // --verification-key it is an external public-only key (validated
-      // here as an Ed25519 Multikey); otherwise it is generated.
+      // here as an Ed25519 or ML-DSA Multikey); otherwise it is generated,
+      // as the key type `--type` names.
       const isExternalDocKey = options.verificationKey !== undefined
-      let docKey: Ed25519VerificationKey
+      let docKey: WebvhDocumentKey
       if (options.verificationKey !== undefined) {
         try {
           docKey = await parseVerificationKey(options.verificationKey)
@@ -695,8 +818,25 @@ export async function runCreate(options: {
           console.error((err as Error).message)
           return 1
         }
+      } else if (mldsaAlgorithm) {
+        docKey = await generateMldsaKey({ algorithm: mldsaAlgorithm })
       } else {
         docKey = await Ed25519VerificationKey.generate()
+      }
+      const docMethod = webvhVerificationMethod({
+        did: DID_PLACEHOLDER,
+        publicKeyMultibase: docKey.publicKeyMultibase,
+        // Wire the document key into the same relationships as did:web
+        // (everything but keyAgreement, which needs an X25519 key),
+        // unless --purpose selects a subset.
+        purposes
+      })
+      if (docMethod.id !== undefined && vmIdFragment !== undefined) {
+        console.error(
+          '--vm-id-fragment does not apply to an ML-DSA key; its ' +
+            'verification method id fragment is always the short key id.'
+        )
+        return 1
       }
 
       const { secretKeySeed, seedBytes } = await deriveSeed({
@@ -705,14 +845,17 @@ export async function runCreate(options: {
 
       // Update key A: the active authorization key. It is what the DID
       // identifier (SCID) derives from, so it is the seed-derived one.
-      const updateKey = await Ed25519VerificationKey.generate({
+      const updateKey = await generateUpdateKey({
+        type: updateKeyType,
         seed: seedBytes
       })
       const signer = makeWebvhEntrySigner(updateKey)
 
       // Staged next update key B: when pre-rotation is on, commit its
       // hash now so the next update must reveal it.
-      const stagedKey = prerotation ? await generateStagedKey() : undefined
+      const stagedKey = prerotation
+        ? await generateStagedKey({ type: updateKeyType })
+        : undefined
 
       const logOptions = {
         signer,
@@ -721,21 +864,15 @@ export async function runCreate(options: {
         ...(witness ? { witness } : {}),
         ...(watchers.length > 0 ? { watchers } : {}),
         ...(vmIdFragment ? { vmIdFragment } : {}),
-        verificationMethods: [
-          {
-            type: 'Multikey',
-            publicKeyMultibase: docKey.publicKeyMultibase,
-            // Wire the document key into the same relationships as did:web
-            // (everything but keyAgreement, which needs an X25519 key),
-            // unless --purpose selects a subset.
-            purpose: purposes
-          }
-        ]
+        verificationMethods: [docMethod]
       }
       const logMethod = logMethodFor(method)
       const result = logMethod.hasLocation
         ? await logMethod.createDID({
             ...logOptions,
+            // New did:webvh logs are written under version 1.1, which also
+            // permits ML-DSA update keys.
+            method: METHOD_PROTOCOL_V1_1,
             address: options.url,
             // A portable DID (the default) can later be moved to a
             // different domain; --no-portable pins it to its origin.
@@ -803,6 +940,16 @@ export async function runCreate(options: {
         )
         return 1
       }
+      // A did:peer long form carries its whole document, so an ML-DSA key of
+      // several kilobytes would make the DID itself unusably long.
+      if (normalizeMldsaAlgorithm({ type: options.type })) {
+        console.error(
+          'did:peer does not support ML-DSA keys ' +
+            `(got --type ${options.type}); use did:key, did:web, did:webvh ` +
+            'or did:vh'
+        )
+        return 1
+      }
       const generated = await generateVerificationKeyPair(options)
       if (!generated) {
         return 1
@@ -843,12 +990,13 @@ export async function runCreate(options: {
  *
  * @param options {object}
  * @param options.did {string}   The did:web DID to add a key to.
- * @param options.type {string}   Key type: ed25519, ecdsa, or x25519.
+ * @param options.type {string}   Key type: ed25519, ecdsa, an ML-DSA
+ *   parameter set, or x25519.
  * @param options.curve {string}   ECDSA curve, for --type ecdsa.
  * @param [options.purpose] {string[]}   Verification relationship(s) to wire
  *   the key into.
  * @param [options.withSeed] {boolean}   Include/derive the secret key seed
- *   (ed25519 only).
+ *   (not for ecdsa).
  * @returns {Promise<number>}   The process exit code.
  */
 export async function runAddKey(options: {
@@ -863,14 +1011,16 @@ export async function runAddKey(options: {
     console.error('add-key is only supported for did:web DIDs')
     return 1
   }
+  const mldsaAlgorithm = normalizeMldsaAlgorithm({ type: options.type })
   if (
     options.type !== 'ed25519' &&
     options.type !== 'ecdsa' &&
-    options.type !== 'x25519'
+    options.type !== 'x25519' &&
+    !mldsaAlgorithm
   ) {
     console.error(
       `Unknown key type: ${options.type}. ` +
-        'Supported: ed25519, ecdsa, x25519'
+        `Supported: ${SUPPORTED_VERIFICATION_KEY_TYPES}, x25519`
     )
     return 1
   }
@@ -898,38 +1048,26 @@ export async function runAddKey(options: {
     return 1
   }
 
-  // ed25519 and x25519 keys are derived from a seed; ecdsa keys are
+  // ed25519, ML-DSA and x25519 keys are derived from a seed; ecdsa keys are
   // generated non-deterministically and have no seed.
   let secretKeySeed: string | undefined
-  let keyPair: any
+  let keyPair: AbstractKeyPair
+  // Set for an ML-DSA key: its short key id, in place of the fingerprint.
+  let fragment: string | undefined
   const didWebDriver = didWeb.driver()
-  if (options.type === 'ed25519') {
-    let seedBytes: Uint8Array | undefined
-    ;({ secretKeySeed, seedBytes } = await deriveSeed({
-      withSeed: options.withSeed
-    }))
-    keyPair = await Ed25519VerificationKey.generate({ seed: seedBytes })
-    didWebDriver.use({ keyPairClass: Ed25519VerificationKey })
-  } else if (options.type === 'ecdsa') {
-    if (
-      rejectSeedForNonDeterministic({
-        withSeed: options.withSeed,
-        keyLabel: 'ecdsa'
-      })
-    ) {
-      return 1
-    }
-    const curve = resolveEcdsaCurveOrReport(options.curve)
-    if (!curve) {
-      return 1
-    }
-    keyPair = await EcdsaMultikey.generate({ curve })
-  } else {
+  didWebDriver.use({ keyPairClass: Ed25519VerificationKey })
+  if (options.type === 'x25519') {
     let seedBytes: Uint8Array | undefined
     ;({ secretKeySeed, seedBytes } = await deriveSeed({
       withSeed: options.withSeed
     }))
     keyPair = await generateX25519Key({ seedBytes })
+  } else {
+    const generated = await generateVerificationKeyPair(options)
+    if (!generated) {
+      return 1
+    }
+    ;({ keyPair, fragment, secretKeySeed } = generated)
   }
 
   const keyPairs = new Map<string, AbstractKeyPair>()
@@ -938,6 +1076,7 @@ export async function runAddKey(options: {
       didDocument,
       keyPairs,
       keyPair,
+      fragment,
       purposes
     })
   } catch (err) {

@@ -2,7 +2,21 @@
 
 ## 0.20.0 - TBD
 
+### Changed
+
+- `did create webvh` writes a new log under method version `did:webvh:1.1`
+  (was `did:webvh:1.0`). Existing 1.0 logs keep working.
+
 ### Added
+
+- ML-DSA update keys for did:webvh. `did create webvh --update-key-type` takes
+  `ed25519` (default), `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`, and the log
+  entry proofs use the matching `mldsa*-jcs-2024` cryptosuite.
+  `did webvh rotate-keys --update-key-type` moves an existing DID to another
+  update key type, and an ML-DSA type raises a 1.0 log to 1.1. The other
+  log-appending commands sign with the DID's update key of either type. In
+  `<did>.update-keys.json` an ML-DSA key stores its secret as
+  `secretSeedMultibase`. did:vh takes Ed25519 update keys only.
 
 - `vc issue` signs with an ML-DSA key. A stored DID whose `assertionMethod` key
   is ML-DSA-44, ML-DSA-65 or ML-DSA-87 issues a `DataIntegrityProof` with the
@@ -10,6 +24,28 @@
   `@interop/mldsa-signature`. The suite follows the key's parameter set, and
   `--suite` accepts only that one. The credential is checked as JSON-LD before
   signing, since the JCS suites do not process its contexts.
+- `did create key`, `did create web` and `did add-key` accept the `--type`
+  values `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87`. An ML-DSA did:key uses the
+  verification method id `<did>#vm` and is saved under
+  `did:key:<short zQm... key id>`. On a did:web the verification method id
+  fragment is the short key id. `--with-seed` and `SECRET_KEY_SEED` derive the
+  same key as `key create`.
+- The shared document loader resolves ML-DSA did:key DIDs.
+- `did create webvh` and `did create vh` accept the ML-DSA `--type` values for
+  the document key, and `--verification-key` accepts an ML-DSA public key. The
+  verification method id fragment of an ML-DSA
+  key is the short key id, and `--vm-id-fragment` is rejected for it.
+- `did add-key` works on did:webvh and did:vh DIDs, with `ed25519` and ML-DSA
+  keys. It appends a log entry that lists the new key after the current ones,
+  and accepts a metadata handle for the DID. The new key's secret is saved to
+  the keys file before the log entry is appended. A key derived from
+  `SECRET_KEY_SEED` that is an update key of the DID is refused.
+  `did webvh rotate-keys --with-seed` refuses a seed-derived update key that
+  the document already lists.
+- `did webvh replace-key` accepts an ML-DSA public key.
+- `did webvh replace-key` and `did webvh set-purpose` work on a document with
+  several verification methods. `--vm-id` names the method to act on, and the
+  others are carried over unchanged.
 
 ## 0.19.0 - 2026-12-14
 
@@ -21,7 +57,7 @@
   unknown-action error as any other verb outside the vocabulary.
 - `did create peer --key-agreement` now uses the X25519 key derived from the
   secret key seed (the `x25519-key-derivation` key, as for `key create --type
-  x25519`), instead of converting the Ed25519 key. It is random when no seed is
+x25519`), instead of converting the Ed25519 key. It is random when no seed is
   set. DIDs created with this flag for a given seed change.
 
 ### Added

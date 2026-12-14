@@ -40,7 +40,7 @@ import {
 } from '../keys/ecdsa.js'
 import { exportStoredKey } from '../keys/export.js'
 import {
-  deriveMldsaSeed,
+  generateMldsaKey,
   isMldsaPublicKeyMultibase,
   normalizeMldsaAlgorithm,
   SUPPORTED_MLDSA_TYPES
@@ -178,10 +178,9 @@ export async function runCreate(options: {
     const { secretKeySeed, seedBytes } = await deriveSeed({
       withSeed: options.withSeed
     })
-    const keyPair = await MldsaMultikey.generate({
+    const keyPair = await generateMldsaKey({
       algorithm: mldsaAlgorithm,
-      seed:
-        seedBytes && deriveMldsaSeed({ seedBytes, algorithm: mldsaAlgorithm })
+      seedBytes
     })
     const exported = await keyPair.export({ publicKey: true, secretKey: true })
     if (options.save) {

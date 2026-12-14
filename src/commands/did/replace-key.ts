@@ -1,9 +1,10 @@
 /**
- * `did webvh replace-key`: swap the document verification method of a locally
+ * `did webvh replace-key`: swap a document verification method of a locally
  * stored did:webvh DID for an external public key. Appends a log entry whose
  * document lists the new key in place of the old one (the old method is
  * dropped) under the same verification relationships, unless `--purpose`
- * selects others. The vm id fragment mode chosen at creation is honored, and
+ * selects others. The document's other methods are carried over unchanged.
+ * The vm id fragment mode chosen at creation is honored, and
  * the old key's stored secret (if any) is removed from the keys file. The log
  * machinery is reused from `./webvh-update.js`.
  */
@@ -14,7 +15,11 @@ import {
 } from '@interop/did-method-webvh'
 import { loadDidKeys, methodOf, saveToDids } from '../../storage.js'
 import { removeKeyDidAssociation, resolveDidRef } from '../../meta.js'
-import { parseVerificationKey, parseWebvhPurposes } from './create.js'
+import {
+  parseVerificationKey,
+  parseWebvhPurposes,
+  webvhVerificationMethod
+} from './create.js'
 import { isLogBackedDid, runWebvhDocumentUpdate } from './webvh-update.js'
 
 /**
@@ -70,12 +75,130 @@ export function vmIdFragmentModeOf(
 }
 
 /**
- * Replace the document verification method of a locally stored did:webvh DID
- * with an external Ed25519 public key, appending a signed log entry.
+ * Pick the verification method a document key command acts on. With one
+ * method in the document it is that method. With several, `--vm-id` names
+ * it, by full id or by fragment (with or without the leading `#`). Throws
+ * with a user-facing message when the choice is missing or matches nothing.
+ *
+ * @param options {object}
+ * @param options.methods {VerificationMethod[]}   The document's methods.
+ * @param [options.vmId] {string}   The `--vm-id` value.
+ * @param options.command {string}   The command name, for error messages.
+ * @returns {VerificationMethod & { id: string }}
+ */
+export function selectMethod({
+  methods,
+  vmId,
+  command
+}: {
+  methods: VerificationMethod[]
+  vmId?: string
+  command: string
+}): VerificationMethod & { id: string } {
+  let selected: VerificationMethod | undefined
+  if (vmId === undefined) {
+    if (methods.length !== 1) {
+      throw new Error(
+        `${command} needs --vm-id to pick one of the document's ` +
+          `${methods.length} verification methods.`
+      )
+    }
+    selected = methods[0]
+  } else {
+    const fragment = vmId.startsWith('#') ? vmId : `#${vmId}`
+    selected = methods.find(
+      method => method.id === vmId || method.id?.endsWith(fragment)
+    )
+    if (!selected) {
+      throw new Error(`The document lists no verification method "${vmId}".`)
+    }
+  }
+  if (!selected.id) {
+    throw new Error('The current verification method has no id.')
+  }
+  return selected as VerificationMethod & { id: string }
+}
+
+/**
+ * The `verificationMethods` entries that carry a document's current methods
+ * into its next log entry unchanged, each with its id and its verification
+ * relationships. An update that sets `verificationMethods` replaces the whole
+ * list, so every method that stays has to be listed again.
+ *
+ * @param options {object}
+ * @param options.doc {DIDDoc}   The resolved DID document.
+ * @param [options.replace] {object}   A method the update replaces.
+ * @param options.replace.id {string}   The id of the method to leave out.
+ * @param options.replace.with {VerificationMethod}   The entry that takes
+ *   its position in the list.
+ * @returns {VerificationMethod[]}
+ */
+export function carriedMethods({
+  doc,
+  replace
+}: {
+  doc: DIDDoc
+  replace?: { id: string; with: VerificationMethod }
+}): VerificationMethod[] {
+  const carried: VerificationMethod[] = []
+  for (const method of doc.verificationMethod ?? []) {
+    if (!method.id) {
+      throw new Error('A verification method of the document has no id.')
+    }
+    if (method.id === replace?.id) {
+      carried.push(replace.with)
+      continue
+    }
+    const purpose = purposesOf({ doc, vmId: method.id })
+    // The library wires a method without relationships into authentication,
+    // which would change the document.
+    if (purpose.length === 0) {
+      throw new Error(
+        `The verification method ${method.id} is not referenced by any ` +
+          'verification relationship, so it cannot be carried into a new ' +
+          'log entry unchanged.'
+      )
+    }
+    carried.push({ ...method, purpose })
+  }
+  return carried
+}
+
+/**
+ * Refuse a key the document already lists. Throws with a user-facing message.
+ *
+ * @param options {object}
+ * @param options.methods {VerificationMethod[]}   The document's methods.
+ * @param options.publicKeyMultibase {string}   The key about to be listed.
+ * @returns {void}
+ */
+export function assertKeyNotListed({
+  methods,
+  publicKeyMultibase
+}: {
+  methods: VerificationMethod[]
+  publicKeyMultibase: string
+}): void {
+  const listed = methods.find(
+    method => method.publicKeyMultibase === publicKeyMultibase
+  )
+  if (listed) {
+    throw new Error(
+      `The document already lists this key as the verification method ` +
+        `${listed.id}.`
+    )
+  }
+}
+
+/**
+ * Replace a document verification method of a locally stored did:webvh DID
+ * with an external Ed25519 or ML-DSA public key, appending a signed log entry.
  *
  * @param options {object}
  * @param options.didRef {string}   The DID or metadata handle.
  * @param options.verificationKey {string}   The new key's publicKeyMultibase.
+ * @param [options.vmId] {string}   The method to replace, by id or fragment.
+ *   Needed when the document lists several.
  * @param [options.purpose] {string[]}   Verification relationships for the
  *   new key (default: those of the method being replaced).
  * @param [options.keepOldKey] {boolean}   Retain the retired update key secret
@@ -88,6 +211,7 @@ export function vmIdFragmentModeOf(
 export async function runReplaceKey({
   didRef,
   verificationKey,
+  vmId,
   purpose,
   keepOldKey,
   yes,
@@ -95,6 +219,7 @@ export async function runReplaceKey({
 }: {
   didRef: string
   verificationKey: string
+  vmId?: string
   purpose?: string[]
   keepOldKey?: boolean
   yes?: boolean
@@ -132,25 +257,14 @@ export async function runReplaceKey({
       `Replace the verification key of ${targetDid}? This appends a new ` +
       'log entry and is hard to undo.',
     failurePrefix: 'Key replacement failed',
-    buildUpdate: doc => {
+    buildUpdate: (doc, did) => {
       const methods = doc?.verificationMethod ?? []
-      if (methods.length !== 1) {
-        throw new Error(
-          'replace-key expects the document to list exactly one ' +
-            `verification method (found ${methods.length}).`
-        )
-      }
-      const oldMethod = methods[0]
-      if (!oldMethod.id) {
-        throw new Error('The current verification method has no id.')
-      }
+      const oldMethod = selectMethod({ methods, vmId, command: 'replace-key' })
       oldMethodId = oldMethod.id
-      if (oldMethod.publicKeyMultibase === newKey.publicKeyMultibase) {
-        throw new Error(
-          `The document already lists ${newKey.publicKeyMultibase} as its ` +
-            'verification method.'
-        )
-      }
+      assertKeyNotListed({
+        methods,
+        publicKeyMultibase: newKey.publicKeyMultibase
+      })
       const purposes =
         requestedPurposes ?? purposesOf({ doc: doc!, vmId: oldMethod.id })
       if (purposes.length === 0) {
@@ -160,14 +274,20 @@ export async function runReplaceKey({
             "key's relationships."
         )
       }
+      // The other methods stay as they are; the new key takes the place of
+      // the replaced one.
       return {
-        verificationMethods: [
-          {
-            type: 'Multikey',
-            publicKeyMultibase: newKey.publicKeyMultibase,
-            purpose: purposes
+        verificationMethods: carriedMethods({
+          doc: doc!,
+          replace: {
+            id: oldMethod.id,
+            with: webvhVerificationMethod({
+              did,
+              publicKeyMultibase: newKey.publicKeyMultibase,
+              purposes
+            })
           }
-        ],
+        }),
         vmIdFragment: vmIdFragmentModeOf(oldMethod)
       }
     },

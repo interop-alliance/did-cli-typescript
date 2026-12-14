@@ -1,49 +1,35 @@
 /**
- * Bridge between the CLI's `@interop/ed25519-verification-key` key pair and the
- * `Signer` interface expected by `@interop/did-method-webvh`, so did:webvh
- * reuses the same Ed25519 key class as did:key / did:web rather than pulling in
- * a separate signing implementation.
+ * Bridge between the CLI's update key pairs and the `Signer` interface
+ * expected by `@interop/did-method-webvh`, so did:webvh reuses the same key
+ * classes as did:key / did:web rather than pulling in a separate signing
+ * implementation.
  *
- * `sign({ document, proof })` returns a base58btc multibase `proofValue`.
- * `prepareDataForSigning` produces the bytes to sign (the `eddsa-jcs-2022`
- * cryptosuite hash); the key pair's own `didKeySigner()` does the cryptography
- * and names the verification method id, so the caller does not need to assign
- * `keyPair.id` first. Verification is left to the library's default log
- * verifier, which recovers each entry's public key from its proof rather than
- * being bound to one key.
+ * The key pair's own `didKeySigner()` does the cryptography and names the
+ * verification method id, so the caller does not need to assign `keyPair.id`
+ * first. The library prepares the signing input and encodes the `proofValue`
+ * for the key's cryptosuite. Verification is left to the library's default
+ * log verifier, which recovers each entry's public key from its proof rather
+ * than being bound to one key.
  */
-import type { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
-import {
-  MultibaseEncoding,
-  multibaseEncode,
-  prepareDataForSigning
-} from '@interop/did-method-webvh'
+import { signerFromDidKeySigner } from '@interop/did-method-webvh'
 import type { Signer } from '@interop/did-method-webvh'
+import type { UpdateKeyPair } from './webvh-update.js'
 
 /**
- * Build a did:webvh `Signer` backed by an Ed25519 key pair.
+ * Build a did:webvh `Signer` backed by an update key pair. The verification
+ * method id is the one the key's `didKeySigner()` carries:
+ * `did:key:<multikey>#<multikey>` for Ed25519 and `did:key:<multikey>#vm` for
+ * ML-DSA, the form a log entry proof requires for an ML-DSA key.
  *
  * @param options {object}
- * @param options.keyPair {Ed25519VerificationKey} an
- *   `@interop/ed25519-verification-key` pair.
+ * @param options.keyPair {UpdateKeyPair} an
+ *   `@interop/ed25519-verification-key` or `@interop/mldsa-multikey` pair.
  * @returns {Signer}
  */
 export function makeWebvhSigner({
   keyPair
 }: {
-  keyPair: Ed25519VerificationKey
+  keyPair: UpdateKeyPair
 }): Signer {
-  const keySigner = keyPair.didKeySigner()
-  return {
-    async sign({ document, proof }) {
-      const data = await prepareDataForSigning(document, proof)
-      const signature = await keySigner.sign({ data })
-      return {
-        proofValue: multibaseEncode(signature, MultibaseEncoding.BASE58_BTC)
-      }
-    },
-    getVerificationMethodId() {
-      return keySigner.id
-    }
-  }
+  return signerFromDidKeySigner(keyPair.didKeySigner())
 }

@@ -9,16 +9,18 @@
 import { type DataIntegrityProofPurpose } from '@interop/did-method-webvh'
 import { resolveDidRef } from '../../meta.js'
 import { parseWebvhPurposes } from './create.js'
-import { purposesOf, vmIdFragmentModeOf } from './replace-key.js'
+import { carriedMethods, purposesOf, selectMethod } from './replace-key.js'
 import { isLogBackedDid, runWebvhDocumentUpdate } from './webvh-update.js'
 
 /**
- * Set the verification relationships of the document verification method of
+ * Set the verification relationships of a document verification method of
  * a locally stored did:webvh DID, appending a signed log entry. The key and
  * its method id are kept.
  *
  * @param options {object}
  * @param options.didRef {string}   The DID or metadata handle.
+ * @param [options.vmId] {string}   The method to change, by id or fragment.
+ *   Needed when the document lists several.
  * @param options.purpose {string[]}   The full set of verification
  *   relationships the key is listed under after the update.
  * @param [options.keepOldKey] {boolean}   Retain the retired update key secret
@@ -30,12 +32,14 @@ import { isLogBackedDid, runWebvhDocumentUpdate } from './webvh-update.js'
  */
 export async function runSetPurpose({
   didRef,
+  vmId,
   purpose,
   keepOldKey,
   yes,
   offline
 }: {
   didRef: string
+  vmId?: string
   purpose: string[]
   keepOldKey?: boolean
   yes?: boolean
@@ -77,18 +81,7 @@ export async function runSetPurpose({
     failurePrefix: 'Relationship change failed',
     buildUpdate: doc => {
       const methods = doc?.verificationMethod ?? []
-      if (methods.length !== 1) {
-        throw new Error(
-          'set-purpose expects the document to list exactly one ' +
-            `verification method (found ${methods.length}).`
-        )
-      }
-      const method = methods[0]
-      if (!method.id || !method.publicKeyMultibase) {
-        throw new Error(
-          'The current verification method has no id or publicKeyMultibase.'
-        )
-      }
+      const method = selectMethod({ methods, vmId, command: 'set-purpose' })
       const current = purposesOf({ doc: doc!, vmId: method.id })
       const unchanged =
         current.length === purposes.length &&
@@ -99,15 +92,13 @@ export async function runSetPurpose({
             `${current.join(', ')}.`
         )
       }
+      // The method keeps its id and position; the others are carried over
+      // unchanged.
       return {
-        verificationMethods: [
-          {
-            type: 'Multikey',
-            publicKeyMultibase: method.publicKeyMultibase,
-            purpose: purposes
-          }
-        ],
-        vmIdFragment: vmIdFragmentModeOf(method)
+        verificationMethods: carriedMethods({
+          doc: doc!,
+          replace: { id: method.id, with: { ...method, purpose: purposes } }
+        })
       }
     },
     yes,

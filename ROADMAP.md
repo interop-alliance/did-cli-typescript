@@ -277,25 +277,29 @@ the bump also takes 0.110.0 and 0.111.0.
 
 ## ML-DSA
 
-### CLI-33: Create DIDs with ML-DSA keys
+### CLI-36: ML-DSA update keys and log entry proofs for did:webvh
 
-- status: draft
+- status: in-progress
 - priority: medium
-- labels: did, ml-dsa, deps
+- labels: did, ml-dsa, webvh, deps
+- acceptance:
+  - [x] `did create webvh --update-key-type ml-dsa-44|ml-dsa-65|ml-dsa-87`
+        creates a DID whose log entries carry `mldsa*-jcs-2024` proofs
+  - [x] `did create webvh` writes method version `did:webvh:1.1` by default
+  - [x] `did webvh rotate-keys --update-key-type` moves a DID to another update
+        key type and raises a 1.0 log to 1.1 for an ML-DSA key
+  - [x] `add-key`, `replace-key`, `set-purpose` and the service edits sign with
+        an ML-DSA update key and keep the staged key's type
+  - [x] The update-keys sidecar stores an ML-DSA secret as
+        `secretSeedMultibase`
+  - [x] did:vh rejects ML-DSA update keys
+  - [ ] `@interop/did-method-webvh` is consumed from the npm registry (replace
+        the temporary `link:` reference once the 1.1 release is published)
 
-discovered-from: ML-DSA support in `vc issue`. `vc issue` signs with an ML-DSA
-key that a stored DID holds, but no command puts one there. `did create` and
-`did add-key` accept `ed25519`, `ecdsa` and `x25519` only.
-
-Blocked until `@interop/did-method-key` publishes its ML-DSA did:key support
-(the `MldsaKeyPairClass` registration and the `<did>#vm` verification method
-id). The installed 7.5.2 rejects that key pair class, and the shared document
-loader cannot resolve an ML-DSA did:key until it picks up the same release.
-
-Open questions for promotion to `todo`. An ML-DSA did:key is thousands of
-characters long, so the stored DID file needs a short name, as saved ML-DSA
-keys have. `did add-key` on a did:web needs a fragment shorter than the
-fingerprint.
+discovered-from: CLI-35. did:webvh 1.1 follows an open specification pull
+request, and the library support for it is unpublished, so `package.json`
+points at the local checkout with a `link:` reference for now. Witness proofs
+with ML-DSA keys are not part of this item.
 
 ### CLI-34: Verify ML-DSA proofs in `vc verify`
 
@@ -313,6 +317,49 @@ pipeline of `@interop/verifier-core`, which has no `mldsa*-jcs-2024` verify
 suite. The verify cryptosuites come from `@interop/mldsa-signature`
 (`createVerifyCryptosuite()`). Decide whether they are registered in
 `@interop/verifier-core` itself or passed in from `src/vc/verify.ts`.
+
+### CLI-37: Move ML-DSA knowledge the CLI copies into the owning libraries
+
+- status: todo
+- priority: low
+- labels: ml-dsa, did, webvh, deps
+- acceptance:
+  - [ ] `@interop/mldsa-multikey` exports a lookup from a `publicKeyMultibase`
+        to its parameter set that returns `undefined` for a key of another
+        type. `mldsaAlgorithmOf` (`src/keys/mldsa.ts`) calls it, and the local
+        header table is deleted
+  - [ ] `@interop/mldsa-multikey` types `export({ secretKey: true })` as
+        carrying `secretSeedMultibase`, and the cast in `exportUpdateKey`
+        (`src/keys/webvh-update.ts`) is removed
+  - [ ] `@interop/security-document-loader` registers the ML-DSA did:key
+        class in its default did:key headers, and `src/documentLoader.ts` no
+        longer rebuilds the did:key driver
+  - [ ] `@interop/did-method-webvh` assigns the short key id as the
+        verification method id fragment of an ML-DSA key. The id handling in
+        `webvhVerificationMethod` (`src/commands/did/create.ts`) and in
+        `add-key` is removed
+  - [ ] `@interop/did-method-webvh` picks or reports the lowest method version
+        that permits the supplied update keys. The CLI's own rule that raises
+        a 1.0 log to 1.1 for an ML-DSA key is removed
+  - [ ] `@interop/did-method-webvh` exposes which update key types a method
+        permits. The `mldsaUpdateKeys` flag in `LOG_METHODS` and
+        `DID_VH_UPDATE_KEY_TYPE_ERROR` (`src/commands/did/webvh-update.ts`)
+        read it
+  - [ ] Each library change is published to npm before the CLI adopts it
+
+discovered-from: CLI-36. The ML-DSA work for the `did` commands left several
+rules in the CLI that belong to the packages that define them. Each one is a
+change to an in-house `@interop/*` package followed by a deletion here, so the
+checklist items can land independently.
+
+The did:web side has the same method id issue. The default fragment of
+`did-web-resolver` is the key fingerprint, which for an ML-DSA key is several
+kilobytes long. Decide whether the short key id rule is applied there too.
+
+The library also cannot check the type of a staged next update key, because a
+log entry carries only its hash. The CLI check that refuses to stage an Ed25519
+key after an ML-DSA one could move upstream if `updateDID` accepted the staged
+public keys and hashed them itself.
 
 ## Someday / Maybe
 
