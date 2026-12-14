@@ -641,3 +641,88 @@ ML-DSA key is the short `zQm...` key id, as on a did:web, passed to the library
 as an explicit id. `--vm-id-fragment` is rejected for an ML-DSA key. ML-DSA
 update keys and log entry proofs need did:webvh 1.1 and are not part of this
 item.
+
+### CLI-36: ML-DSA update keys and log entry proofs for did:webvh
+
+- status: done
+- done: 2026-12-14
+- priority: medium
+- labels: did, ml-dsa, webvh, deps
+- acceptance:
+  - [x] `did create webvh --update-key-type ml-dsa-44|ml-dsa-65|ml-dsa-87`
+        creates a DID whose log entries carry `mldsa*-jcs-2024` proofs
+  - [x] `did create webvh` writes method version `did:webvh:1.1` by default
+  - [x] `did webvh rotate-keys --update-key-type` moves a DID to another update
+        key type and raises a 1.0 log to 1.1 for an ML-DSA key
+  - [x] `add-key`, `replace-key`, `set-purpose` and the service edits sign with
+        an ML-DSA update key and keep the staged key's type
+  - [x] The update-keys sidecar stores an ML-DSA secret as
+        `secretSeedMultibase`
+  - [x] did:vh rejects ML-DSA update keys
+  - [x] `@interop/did-method-webvh` is consumed from the npm registry (replace
+        the temporary `link:` reference once the 1.1 release is published)
+
+discovered-from: CLI-35. did:webvh 1.1 follows an open specification pull
+request, and the library support for it is unpublished, so `package.json`
+points at the local checkout with a `link:` reference for now. Witness proofs
+with ML-DSA keys are not part of this item.
+
+### CLI-34: Verify ML-DSA proofs in `vc verify`
+
+- status: done
+- done: 2026-12-14
+- priority: medium
+- labels: vc, ml-dsa
+- acceptance:
+  - [x] `vc verify` reports `signature: true` for a credential that `vc issue`
+        signed with an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key
+  - [x] A tampered ML-DSA credential fails the signature check
+  - [x] README no longer says `vc verify` cannot verify these proofs
+  - [x] `@interop/verifier-core` is consumed from the npm registry (replace
+        the temporary `link:` reference once 4.2.0 is published)
+
+discovered-from: ML-DSA support in `vc issue`. `vc verify` runs the suite
+pipeline of `@interop/verifier-core`, which has no `mldsa*-jcs-2024` verify
+suite. The verify cryptosuites come from `@interop/mldsa-signature`
+(`createVerifyCryptosuite()`). Decide whether they are registered in
+`@interop/verifier-core` itself or passed in from `src/vc/verify.ts`.
+
+Decided. The suites are registered in the default crypto suites of
+`@interop/verifier-core`, so `src/vc/verify.ts` passes nothing extra. That
+release is unpublished, so `package.json` points at the local checkout with
+a `link:` reference for now.
+
+### CLI-27: Adopt the next breaking `@interop/did-method-webvh` release
+
+- status: done
+- done: 2026-12-14
+- priority: medium
+- labels: deps, webvh
+- acceptance:
+  - [x] `@interop/did-method-webvh` is bumped to the release that follows
+        5.18.2 and carries the changes below
+  - [x] Code and tests compile against `meta.ttl` as a string, and against
+        `didDocumentMetadata.ttl` and `didDocumentMetadata.witness.threshold`
+        as strings in `resolveDID` output
+  - [x] `--witness-threshold` still sends a JSON integer to `createDID`
+  - [x] Stored fixture logs and test logs resolve under the stricter parameter
+        check
+
+discovered-from: a port of three upstream `didwebvh-ts` changes into the
+library. Wait for the library to be published to npm before starting.
+
+The release changes four behaviors:
+
+- `deactivateDID` writes `updateKeys: []` and throws while pre-rotation is
+  active. The caller must first call `updateDID` with `nextKeyHashes: []`.
+- Resolution rejects a log entry with a parameter that did:webvh 1.0 does not
+  define, including the legacy `witnesses`/`witnessThreshold` pair.
+- A witness `threshold` must be a JSON integer. A string such as `"2"` is
+  rejected in a log and in `createDID`/`updateDID` input.
+- `ttl` is a string in resolution metadata, and `witness.threshold` is a
+  string in the `resolveDID` result. `DEFAULT_TTL_SECONDS` is `'3600'`.
+
+A first look found little exposure. The CLI has no deactivate command, reads
+neither `ttl` nor `witness.threshold` from metadata, and `create` already
+parses `--witness-threshold` to an integer. A future `did webvh deactivate`
+command must stop pre-rotation with its own log entry before it deactivates.

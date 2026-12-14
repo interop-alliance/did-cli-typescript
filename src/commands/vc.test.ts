@@ -16,9 +16,6 @@ import {
   mldsa65Jcs2024,
   mldsa87Jcs2024
 } from '@interop/mldsa-signature'
-import { DataIntegrityProof } from '@interop/data-integrity-proof'
-import { verifyCredential } from '@interop/vc'
-import { documentLoader } from '../documentLoader.js'
 import {
   credentialStorageId,
   makeVcCommand,
@@ -624,16 +621,19 @@ describe('did vc issue with ml-dsa', () => {
             headers: { 'content-type': 'application/json' }
           })
       )
-      const result = await verifyCredential({
+      const result = await verifyCredentialFully({
         credential: signed,
-        suite: new DataIntegrityProof({
-          cryptosuite: cryptosuite.createVerifyCryptosuite()
-        }),
-        documentLoader
-        // The local credential / suite / loader shapes are typed
-        // independently of @interop/vc's option types.
-      } as unknown as Parameters<typeof verifyCredential>[0])
-      assert.equal(result.verified, true, String(result.error))
+        registries: []
+      })
+      assert.equal(toSummary(result).checks.signature, true)
+
+      const tampered = { ...signed, name: 'Tampered' }
+      const tamperedResult = await verifyCredentialFully({
+        credential: tampered,
+        registries: []
+      })
+      assert.equal(toSummary(tamperedResult).checks.signature, false)
+      assert.equal(tamperedResult.verified, false)
     })
   }
 
@@ -652,14 +652,11 @@ describe('did vc issue with ml-dsa', () => {
     assert.equal(signed.proof.verificationMethod, `${did}#vm`)
 
     // A did:key resolves offline, from the DID itself.
-    const result = await verifyCredential({
+    const result = await verifyCredentialFully({
       credential: signed,
-      suite: new DataIntegrityProof({
-        cryptosuite: mldsa44Jcs2024.createVerifyCryptosuite()
-      }),
-      documentLoader
-    } as unknown as Parameters<typeof verifyCredential>[0])
-    assert.equal(result.verified, true, String(result.error))
+      registries: []
+    })
+    assert.equal(toSummary(result).checks.signature, true)
   })
 
   it('signs with the ML-DSA document key of a did:vh', async () => {
@@ -683,14 +680,11 @@ describe('did vc issue with ml-dsa', () => {
     )
 
     // A did:vh resolves from its stored log.
-    const result = await verifyCredential({
+    const result = await verifyCredentialFully({
       credential: signed,
-      suite: new DataIntegrityProof({
-        cryptosuite: mldsa65Jcs2024.createVerifyCryptosuite()
-      }),
-      documentLoader
-    } as unknown as Parameters<typeof verifyCredential>[0])
-    assert.equal(result.verified, true, String(result.error))
+      registries: []
+    })
+    assert.equal(toSummary(result).checks.signature, true)
   })
 
   it('accepts the suite that matches the key', async () => {
