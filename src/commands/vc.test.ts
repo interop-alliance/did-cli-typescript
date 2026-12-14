@@ -687,6 +687,70 @@ describe('did vc issue with ml-dsa', () => {
     assert.equal(toSummary(result).checks.signature, true)
   })
 
+  for (const { algorithm, cryptosuite } of cryptosuites) {
+    it(`signs and verifies with the ${algorithm} document key of a did:webvh`, async () => {
+      await makeDidCommand().parseAsync(
+        [
+          'create',
+          'webvh',
+          '--url',
+          'https://example.com',
+          '--type',
+          algorithm.toLowerCase(),
+          '--save'
+        ],
+        { from: 'user' }
+      )
+      const { id: did, didDocument } = JSON.parse(logs[0]) as {
+        id: string
+        didDocument: { verificationMethod: { id: string }[] }
+      }
+      logs.length = 0
+      const file = await writeUnsignedCredential(did)
+      const code = await runIssue(file, { did })
+      assert.equal(code, 0, errors.join('\n'))
+      const signed = JSON.parse(logs[0]) as { proof: Record<string, string> }
+      assert.equal(signed.proof.cryptosuite, cryptosuite.name)
+      assert.equal(
+        signed.proof.verificationMethod,
+        didDocument.verificationMethod[0].id
+      )
+
+      // The verifier resolves the did:webvh issuer from its served log.
+      const logText = await readFile(join(dir, 'webvh', `${did}.jsonl`), 'utf8')
+      const requested: string[] = []
+      mock.method(globalThis, 'fetch', async (url: string) => {
+        requested.push(String(url))
+        return String(url) === 'https://example.com/.well-known/did.jsonl'
+          ? new Response(logText)
+          : new Response('', { status: 404 })
+      })
+
+      // Verify through the `vc verify` action, not the library call alone.
+      const signedFile = join(dir, 'signed.json')
+      await writeFile(signedFile, JSON.stringify(signed), 'utf8')
+      logs.length = 0
+      await runVerify(signedFile, { summary: true })
+      // The registry lookups 404 under the fetch mock and log their own
+      // lines first, so the summary is the last line printed.
+      const summary = JSON.parse(logs[logs.length - 1]) as {
+        checks: { signature: boolean }
+      }
+      assert.equal(summary.checks.signature, true)
+      assert.ok(
+        requested.includes('https://example.com/.well-known/did.jsonl'),
+        'the issuer is resolved from the served log'
+      )
+
+      const tamperedResult = await verifyCredentialFully({
+        credential: { ...signed, name: 'Tampered' },
+        registries: []
+      })
+      assert.equal(toSummary(tamperedResult).checks.signature, false)
+      assert.equal(tamperedResult.verified, false)
+    })
+  }
+
   it('accepts the suite that matches the key', async () => {
     const { did } = await createSavedMldsaDid({ algorithm: 'ML-DSA-44' })
     const file = await writeUnsignedCredential(did)

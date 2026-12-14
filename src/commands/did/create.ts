@@ -94,7 +94,7 @@ export function parseWebvhPurposes(
     if (!isWebvhPurpose(value)) {
       const reason =
         value === 'keyAgreement'
-          ? ' (keyAgreement needs an X25519 key; the document key is Ed25519)'
+          ? ' (keyAgreement needs an X25519 key; the document key is a signing key)'
           : ''
       throw new Error(
         `Invalid --purpose "${value}"${reason}. ` +
