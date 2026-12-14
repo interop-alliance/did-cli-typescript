@@ -11,6 +11,15 @@
 
 ### Added
 
+- `key create --type ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` generate
+  post-quantum ML-DSA signing keys, serialized as Multikey with a
+  `secretSeedMultibase`. `key list`, `show`, `meta` and `remove` handle them.
+  A saved ML-DSA key file is named after the key's short `zQm...` id, and
+  `key show --meta` lists that id in place of the full fingerprint.
+- `--with-seed` and `SECRET_KEY_SEED` work with the ML-DSA key types. The key
+  seed is derived from the secret key seed with HKDF-SHA256 (empty salt) under
+  the info label `ml-dsa-44-key-derivation`, `ml-dsa-65-key-derivation` or
+  `ml-dsa-87-key-derivation`.
 - `did create vh` creates a `did:vh` DID (`did:vh:<scid>`), a did:webvh
   without a location in the DID. It takes the did:webvh options except `--url`,
   `--portable`, `--witness` and `--witness-threshold`. With `--save` the document, keys, history log, update keys

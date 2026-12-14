@@ -2,8 +2,8 @@
  * `key` command -- create and manage cryptographic keys in local wallet storage.
  *
  * `key create` generates a key pair of the requested `--type` (ed25519, ecdsa,
- * x25519, or hmac) and prints the exported key object to stdout; `--save` writes
- * it to local wallet storage (`~/.config/did-cli-wallet/keys/`) along with a
+ * ml-dsa-44/65/87, x25519, or hmac) and prints the exported key object to
+ * stdout; `--save` writes it to local wallet storage (`~/.config/did-cli-wallet/keys/`) along with a
  * `.meta.json` metadata sidecar (creation timestamp plus `--handle` /
  * `--description` when given), and `--with-seed` includes the secret key seed in
  * the output. `list` renders a metadata table of the saved keys (with the DIDs
@@ -18,6 +18,7 @@ import { Command } from 'commander'
 import { IdEncoder } from '@digitalcredentials/bnid'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import * as EcdsaMultikey from '@interop/ecdsa-multikey'
+import * as MldsaMultikey from '@interop/mldsa-multikey'
 import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 import { SHA256HMACKey } from '@interop/data-integrity-core'
 import {
@@ -38,6 +39,12 @@ import {
   warnIfNotVcIssuanceCapable
 } from '../keys/ecdsa.js'
 import { exportStoredKey } from '../keys/export.js'
+import {
+  deriveMldsaSeed,
+  isMldsaPublicKeyMultibase,
+  normalizeMldsaAlgorithm,
+  SUPPORTED_MLDSA_TYPES
+} from '../keys/mldsa.js'
 import { deriveSeed } from '../keys/seed.js'
 import { runAndExit } from './was/shared.js'
 import {
@@ -51,6 +58,10 @@ import {
 
 /** The wallet collection name for stored keys. */
 const COLLECTION = 'keys'
+
+// Human-readable list of accepted `--type` values, for `--help` text and
+// error messages.
+const SUPPORTED_KEY_TYPES = `ed25519, ecdsa, ${SUPPORTED_MLDSA_TYPES}, x25519, hmac, aes256`
 
 /**
  * The Multikey header for an AES-256 symmetric key (`0xa2 0x01`, the multicodec
@@ -98,18 +109,56 @@ function didsCell({ dids }: { dids: string[] }): string {
 }
 
 /**
+ * Saves a newly created key to the wallet `keys/` collection along with its
+ * metadata sidecar, and reports the saved file path on stderr.
+ *
+ * @param options {object}
+ * @param options.storageId {string}   Storage ID (file name without extension).
+ * @param options.data {object}   The exported key to store.
+ * @param options.now {Date}   Creation time, recorded in the sidecar.
+ * @param options.options {object}   The `key create` options carrying the
+ *   optional `handle` and `description`.
+ * @returns {Promise<void>}
+ */
+async function saveCreatedKey({
+  storageId,
+  data,
+  now,
+  options
+}: {
+  storageId: string
+  data: object
+  now: Date
+  options: { handle?: string; description?: string }
+}): Promise<void> {
+  const filePath = await saveToCollection({
+    collection: COLLECTION,
+    storageId,
+    data
+  })
+  await writeCreateMeta({
+    collection: COLLECTION,
+    storageId,
+    created: now.toISOString(),
+    handle: options.handle,
+    description: options.description
+  })
+  console.error(`Key saved to ${filePath}`)
+}
+
+/**
  * Generates a key pair of the requested type, optionally saving it to the
  * wallet, and prints the key (or the seed-wrapped form) to stdout.
  *
  * @param options {object}
- * @param options.type {string}   Key type: ed25519, ecdsa, x25519, hmac, or
- *   aes256.
+ * @param options.type {string}   Key type: ed25519, ecdsa, ml-dsa-44,
+ *   ml-dsa-65, ml-dsa-87, x25519, hmac, or aes256.
  * @param options.curve {string}   ECDSA curve, for --type ecdsa.
  * @param [options.save] {boolean}   Save the key to wallet storage.
  * @param [options.handle] {string}   Short tag stored in the metadata sidecar.
  * @param [options.description] {string}   Longer description for the sidecar.
  * @param [options.withSeed] {boolean}   Include/derive the secret key seed
- *   (ed25519 only).
+ *   (ed25519 and ML-DSA only).
  * @returns {Promise<number>}   The process exit code.
  */
 export async function runCreate(options: {
@@ -122,6 +171,34 @@ export async function runCreate(options: {
 }): Promise<number> {
   if (!requireSaveForMetaFlags(options)) {
     return 1
+  }
+  const mldsaAlgorithm = normalizeMldsaAlgorithm({ type: options.type })
+  if (mldsaAlgorithm) {
+    const { secretKeySeed, seedBytes } = await deriveSeed({
+      withSeed: options.withSeed
+    })
+    const keyPair = await MldsaMultikey.generate({
+      algorithm: mldsaAlgorithm,
+      seed:
+        seedBytes && deriveMldsaSeed({ seedBytes, algorithm: mldsaAlgorithm })
+    })
+    const exported = await keyPair.export({ publicKey: true, secretKey: true })
+    if (options.save) {
+      const now = new Date()
+      const date = now.toISOString().slice(0, 10)
+      // An ML-DSA publicKeyMultibase is too long for a file name, so the
+      // storage ID ends with the short key id derived from it.
+      const keyId = MldsaMultikey.publicKeyMultibaseToKeyId({
+        publicKeyMultibase: keyPair.publicKeyMultibase
+      })
+      const storageId = `${date}-${mldsaAlgorithm.toLowerCase()}-${keyId}`
+      await saveCreatedKey({ storageId, data: exported, now, options })
+    }
+    const output = options.withSeed
+      ? { secretKeySeed, keyPair: exported }
+      : exported
+    console.log(JSON.stringify(output, null, 2))
+    return 0
   }
   switch (options.type) {
     case 'ed25519': {
@@ -140,19 +217,7 @@ export async function runCreate(options: {
           ':',
           '_'
         )
-        const filePath = await saveToCollection({
-          collection: 'keys',
-          storageId,
-          data: exported
-        })
-        await writeCreateMeta({
-          collection: COLLECTION,
-          storageId,
-          created: now.toISOString(),
-          handle: options.handle,
-          description: options.description
-        })
-        console.error(`Key saved to ${filePath}`)
+        await saveCreatedKey({ storageId, data: exported, now, options })
       }
       const output = options.withSeed
         ? { secretKeySeed, keyPair: exported }
@@ -189,19 +254,7 @@ export async function runCreate(options: {
           ':',
           '_'
         )
-        const filePath = await saveToCollection({
-          collection: 'keys',
-          storageId,
-          data: exported
-        })
-        await writeCreateMeta({
-          collection: COLLECTION,
-          storageId,
-          created: now.toISOString(),
-          handle: options.handle,
-          description: options.description
-        })
-        console.error(`Key saved to ${filePath}`)
+        await saveCreatedKey({ storageId, data: exported, now, options })
       }
       console.log(JSON.stringify(exported, null, 2))
       return 0
@@ -222,19 +275,7 @@ export async function runCreate(options: {
         const date = now.toISOString().slice(0, 10)
         const rawId = exported.id ?? exported.publicKeyMultibase
         const storageId = `${date}-x25519-${rawId}`.replaceAll(':', '_')
-        const filePath = await saveToCollection({
-          collection: 'keys',
-          storageId,
-          data: exported
-        })
-        await writeCreateMeta({
-          collection: COLLECTION,
-          storageId,
-          created: now.toISOString(),
-          handle: options.handle,
-          description: options.description
-        })
-        console.error(`Key saved to ${filePath}`)
+        await saveCreatedKey({ storageId, data: exported, now, options })
       }
       console.log(JSON.stringify(exported, null, 2))
       return 0
@@ -254,19 +295,7 @@ export async function runCreate(options: {
         const now = new Date()
         const date = now.toISOString().slice(0, 10)
         const storageId = `${date}-hmac-${exported.id}`.replaceAll(':', '_')
-        const filePath = await saveToCollection({
-          collection: 'keys',
-          storageId,
-          data: exported
-        })
-        await writeCreateMeta({
-          collection: COLLECTION,
-          storageId,
-          created: now.toISOString(),
-          handle: options.handle,
-          description: options.description
-        })
-        console.error(`Key saved to ${filePath}`)
+        await saveCreatedKey({ storageId, data: exported, now, options })
       }
       console.log(JSON.stringify(exported, null, 2))
       return 0
@@ -297,19 +326,7 @@ export async function runCreate(options: {
         const now = new Date()
         const date = now.toISOString().slice(0, 10)
         const storageId = `${date}-aes256-${id}`.replaceAll(':', '_')
-        const filePath = await saveToCollection({
-          collection: 'keys',
-          storageId,
-          data: exported
-        })
-        await writeCreateMeta({
-          collection: COLLECTION,
-          storageId,
-          created: now.toISOString(),
-          handle: options.handle,
-          description: options.description
-        })
-        console.error(`Key saved to ${filePath}`)
+        await saveCreatedKey({ storageId, data: exported, now, options })
       }
       console.log(JSON.stringify(exported, null, 2))
       return 0
@@ -317,7 +334,7 @@ export async function runCreate(options: {
     default:
       console.error(
         `Unknown key type: ${options.type}. ` +
-          'Supported: ed25519, ecdsa, x25519, hmac, aes256'
+          `Supported: ${SUPPORTED_KEY_TYPES}`
       )
       return 1
   }
@@ -463,8 +480,20 @@ export async function runShow(options: {
       console.log(JSON.stringify(output, null, 2))
       return 0
     }
+    // An ML-DSA fingerprint is thousands of characters long, so the table
+    // shows the key's short id instead. `--meta --json` has the full value.
+    const identityRow = isMldsaPublicKeyMultibase({
+      publicKeyMultibase: fingerprint
+    })
+      ? [
+          'Key ID',
+          MldsaMultikey.publicKeyMultibaseToKeyId({
+            publicKeyMultibase: fingerprint
+          })
+        ]
+      : ['Fingerprint', fingerprint]
     const rows = [
-      ['Fingerprint', fingerprint],
+      identityRow,
       ['Type', parsed.type ?? ''],
       ...(parsed.curve ? [['Curve', parsed.curve]] : []),
       ['Created', created ?? ''],
@@ -501,6 +530,14 @@ export async function runShow(options: {
   ) {
     publicKey = await (
       await X25519KeyAgreementKey2020.from(storedKey)
+    ).export({ publicKey: true })
+  } else if (
+    isMldsaPublicKeyMultibase({
+      publicKeyMultibase: storedKey.publicKeyMultibase
+    })
+  ) {
+    publicKey = await (
+      await MldsaMultikey.from({ key: storedKey })
     ).export({ publicKey: true })
   } else if (
     isEcdsaPublicKeyMultibase({
@@ -641,7 +678,7 @@ export function makeKeyCommand(): Command {
     .description('Create a new key')
     .option(
       '-t, --type <type>',
-      'key type (supported: ed25519, ecdsa, x25519, hmac, aes256)',
+      `key type (supported: ${SUPPORTED_KEY_TYPES})`,
       'ed25519'
     )
     .option(

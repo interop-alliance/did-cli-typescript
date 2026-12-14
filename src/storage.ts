@@ -102,6 +102,7 @@ export interface KeyMetadata extends ItemMetadata {
  * signing key) or a wallet `keys/` collection item. Only `id` is always
  * present: `controller`/`type` are absent from some exports, and the
  * `publicKeyMultibase`/`secretKeyMultibase` pair is absent for a symmetric key.
+ * An ML-DSA key carries its secret half as a `secretSeedMultibase` seed.
  */
 export interface StoredKeyPair {
   id: string
@@ -109,6 +110,7 @@ export interface StoredKeyPair {
   type?: string
   publicKeyMultibase?: string
   secretKeyMultibase?: string
+  secretSeedMultibase?: string
 }
 
 /**
