@@ -51,31 +51,27 @@ import {
   type UpdateKeyType
 } from '../../keys/webvh-update.js'
 
-// did:vh permits Ed25519 update keys only.
-export const DID_VH_UPDATE_KEY_TYPE_ERROR =
-  'did:vh only supports --update-key-type ed25519; ML-DSA update keys need ' +
-  'did:webvh.'
-
 /**
  * The library entry points for each log-backed DID method. did:vh shares the
  * did:webvh log format but has no location in the DID, so its log is authored
  * and resolved through the library's did:vh entry points. `hasLocation` says
  * whether the DID names the address its log is served from. Only such a DID
  * takes the location options at creation and has a served log for the
- * fast-forward check to fetch. `mldsaUpdateKeys` says whether the method
- * permits ML-DSA update keys.
+ * fast-forward check to fetch. `mldsaMethodVersion` is the method version a
+ * log must declare before it may list an ML-DSA update key. did:vh has a
+ * single method version, which permits them, so it names none.
  */
 const LOG_METHODS = {
   webvh: {
     hasLocation: true,
-    mldsaUpdateKeys: true,
+    mldsaMethodVersion: METHOD_PROTOCOL_V1_1,
     createDID,
     updateDID,
     resolveDIDFromLog
   },
   vh: {
     hasLocation: false,
-    mldsaUpdateKeys: false,
+    mldsaMethodVersion: undefined,
     createDID: didVh.createDID,
     updateDID: didVh.updateDID,
     resolveDIDFromLog: didVh.resolveDIDFromLog
@@ -948,13 +944,6 @@ export async function runRotateKeys(options: {
       console.error((err as Error).message)
       return 1
     }
-    if (
-      requestedType !== 'ed25519' &&
-      !logMethodForDid(targetDid).mldsaUpdateKeys
-    ) {
-      console.error(DID_VH_UPDATE_KEY_TYPE_ERROR)
-      return 1
-    }
   }
   // The history log is the source of truth for a stored did:webvh (the
   // current document is just its last entry's state). A key-only rotation
@@ -1162,6 +1151,8 @@ export async function runRotateKeys(options: {
   }
   // Only a did:webvh 1.1 log may list or reveal an ML-DSA update key, so an
   // entry that introduces one, or commits to one, raises the method version.
+  // did:vh has a single method version, so its entries raise nothing.
+  const { mldsaMethodVersion } = logMethodForDid(targetDid)
   const introducesMldsa = [
     ...newUpdateKeys,
     ...(newStaged ? [newStaged.publicKeyMultibase] : [])
@@ -1194,7 +1185,9 @@ export async function runRotateKeys(options: {
       signer,
       updateKeys: newUpdateKeys,
       nextKeyHashes,
-      ...(introducesMldsa ? { method: METHOD_PROTOCOL_V1_1 } : {})
+      ...(introducesMldsa && mldsaMethodVersion
+        ? { method: mldsaMethodVersion }
+        : {})
     })
   } catch (err) {
     console.error(`Key rotation failed: ${(err as Error).message}`)

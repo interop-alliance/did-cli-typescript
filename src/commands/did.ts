@@ -122,9 +122,8 @@ export function makeDidCommand(): Command {
     )
     .option(
       '--update-key-type <type>',
-      'did:webvh update key type, for the keys that sign log entries ' +
-        `(supported: ${SUPPORTED_UPDATE_KEY_TYPES}; default: ed25519); ` +
-        'did:vh takes ed25519 only'
+      'did:webvh and did:vh update key type, for the keys that sign log ' +
+        `entries (supported: ${SUPPORTED_UPDATE_KEY_TYPES}; default: ed25519)`
     )
     .option(
       '--key-agreement',
@@ -461,8 +460,7 @@ export function makeDidCommand(): Command {
       '--update-key-type <type>',
       'key type of the update key this rotation generates (supported: ' +
         `${SUPPORTED_UPDATE_KEY_TYPES}; default: the type of the key it ` +
-        'follows); an ML-DSA type raises a did:webvh 1.0 log to 1.1, and ' +
-        'did:vh takes ed25519 only'
+        'follows); an ML-DSA type raises a did:webvh 1.0 log to 1.1'
     )
     .option(
       '--keep-old-key',

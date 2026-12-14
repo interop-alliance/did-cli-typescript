@@ -51,7 +51,6 @@ import {
 } from '../../keys/webvh-update.js'
 import { requireSaveForMetaFlags } from '../collection-command.js'
 import {
-  DID_VH_UPDATE_KEY_TYPE_ERROR,
   logMethodFor,
   makeWebvhEntrySigner,
   persistUpdateKeysSidecar
@@ -537,8 +536,8 @@ async function finishCreate({
  *   relationships (default: `DEFAULT_VERIFICATION_PURPOSES`).
  * @param [options.vmIdFragment] {string}   did:webvh verification method id
  *   fragment mode: short or multibase (default: the library default).
- * @param [options.updateKeyType] {string}   did:webvh update key type:
- *   ed25519 (default) or an ML-DSA parameter set. did:vh takes ed25519 only.
+ * @param [options.updateKeyType] {string}   did:webvh or did:vh update key
+ *   type: ed25519 (default) or an ML-DSA parameter set.
  * @param [options.keyAgreement] {boolean}   did:peer: also add an X25519
  *   keyAgreement key, derived from the secret key seed like `key create
  *   --type x25519` (random when no seed is in play).
@@ -689,20 +688,13 @@ export async function runCreate(options: {
         return 1
       }
       // `--update-key-type` selects the update keys, which sign the log
-      // entries. They are Ed25519 unless it names an ML-DSA type, which only
-      // did:webvh (from version 1.1) permits.
+      // entries. They are Ed25519 unless it names an ML-DSA type, which
+      // did:webvh (from version 1.1) and did:vh permit.
       let updateKeyType: UpdateKeyType
       try {
         updateKeyType = parseUpdateKeyType(options.updateKeyType ?? 'ed25519')
       } catch (err) {
         console.error((err as Error).message)
-        return 1
-      }
-      if (
-        updateKeyType !== 'ed25519' &&
-        !logMethodFor(method).mldsaUpdateKeys
-      ) {
-        console.error(DID_VH_UPDATE_KEY_TYPE_ERROR)
         return 1
       }
       // `--type` selects the document key, which may be Ed25519 or ML-DSA

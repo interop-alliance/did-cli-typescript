@@ -9,14 +9,14 @@
 
 ### Added
 
-- ML-DSA update keys for did:webvh. `did create webvh --update-key-type` takes
-  `ed25519` (default), `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`, and the log
-  entry proofs use the matching `mldsa*-jcs-2024` cryptosuite.
-  `did webvh rotate-keys --update-key-type` moves an existing DID to another
-  update key type, and an ML-DSA type raises a 1.0 log to 1.1. The other
-  log-appending commands sign with the DID's update key of either type. In
-  `<did>.update-keys.json` an ML-DSA key stores its secret as
-  `secretSeedMultibase`. did:vh takes Ed25519 update keys only.
+- ML-DSA update keys for did:webvh and did:vh. `--update-key-type` on
+  `did create webvh` and `did create vh` takes `ed25519` (default),
+  `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`, and the log entry proofs use the
+  matching `mldsa*-jcs-2024` cryptosuite. `rotate-keys --update-key-type`
+  moves an existing DID to another update key type, and an ML-DSA type raises
+  a did:webvh 1.0 log to 1.1. The other log-appending commands sign with the
+  DID's update key of either type. In `<did>.update-keys.json` an ML-DSA key
+  stores its secret as `secretSeedMultibase`.
 
 - `vc issue` signs with an ML-DSA key. A stored DID whose `assertionMethod` key
   is ML-DSA-44, ML-DSA-65 or ML-DSA-87 issues a `DataIntegrityProof` with the
