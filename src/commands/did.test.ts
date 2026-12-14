@@ -4368,6 +4368,256 @@ describe('di did', () => {
         errors.join('\n')
       )
     })
+
+    describe('fast-forward check with --src', () => {
+      const src = 'https://example.com/dids'
+
+      /**
+       * Append one entry (adding a service) to the stored log. Without
+       * `--src` no check runs for a did:vh.
+       */
+      async function addService(
+        did: string,
+        serviceId: string,
+        ...extraArgs: string[]
+      ): Promise<void> {
+        await makeDidCommand().parseAsync(
+          [
+            'add-service',
+            did,
+            '--id',
+            serviceId,
+            '--type',
+            'LinkedDomains',
+            '--endpoint',
+            'https://example.com',
+            '--yes',
+            ...extraArgs
+          ],
+          { from: 'user' }
+        )
+      }
+
+      async function appendUnchecked(
+        did: string,
+        serviceId: string
+      ): Promise<void> {
+        await addService(did, serviceId)
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        logs.length = 0
+        errors.length = 0
+      }
+
+      it('fetches <src>/did.jsonl and proceeds when it equals the local log', async () => {
+        const { didsDir, did, logPath } = await createSavedVh()
+        try {
+          const fetchMock = mockServedLog({
+            status: 200,
+            body: await readFile(logPath, 'utf8')
+          })
+          await addService(did, 'files', '--src', src)
+          assert.equal(exitCode, undefined, errors.join('\n'))
+          assert.equal(fetchMock.mock.callCount(), 1)
+          assert.equal(
+            fetchMock.mock.calls[0].arguments[0],
+            'https://example.com/dids/did.jsonl'
+          )
+          assert.equal((await logLines(logPath)).length, 2)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('proceeds when the served log is behind or unpublished', async () => {
+        const { didsDir, did, logPath } = await createSavedVh()
+        try {
+          const servedText = await readFile(logPath, 'utf8')
+          await appendUnchecked(did, 'dwn')
+          mockServedLog({ status: 200, body: servedText })
+          await makeDidCommand().parseAsync(
+            ['vh', 'rotate-keys', did, '--yes', '--src', src],
+            { from: 'user' }
+          )
+          assert.equal(exitCode, undefined, errors.join('\n'))
+          assert.equal((await logLines(logPath)).length, 3)
+
+          mockServedLog({ status: 404 })
+          await makeDidCommand().parseAsync(
+            [
+              'vh',
+              'set-purpose',
+              did,
+              '--purpose',
+              'assertionMethod',
+              '--yes',
+              '--src',
+              src
+            ],
+            { from: 'user' }
+          )
+          assert.equal(exitCode, undefined, errors.join('\n'))
+          assert.equal((await logLines(logPath)).length, 4)
+          // A 404 passes, but a mistyped --src would look the same.
+          assert.ok(
+            errors
+              .join('\n')
+              .includes(
+                'no log is served at https://example.com/dids/did.jsonl'
+              ),
+            errors.join('\n')
+          )
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('refuses when the served log is ahead, leaving the local log unchanged', async () => {
+        const { didsDir, did, logPath } = await createSavedVh()
+        try {
+          const localText = await readFile(logPath, 'utf8')
+          await appendUnchecked(did, 'dwn')
+          const servedText = await readFile(logPath, 'utf8')
+          // Roll the local copy back, as on a second admin machine.
+          await writeFile(logPath, localText)
+          mockServedLog({ status: 200, body: servedText })
+
+          await makeDidCommand().parseAsync(
+            ['vh', 'rotate-keys', did, '--yes', '--src', src],
+            { from: 'user' }
+          )
+          assert.equal(exitCode, 1)
+          const message = errors.join('\n')
+          assert.ok(message.includes(did), message)
+          assert.ok(
+            message.includes('local: 1 entries, served: 2 entries'),
+            message
+          )
+          assert.equal(await readFile(logPath, 'utf8'), localText)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('refuses when the served log has diverged from the local log', async () => {
+        const { didsDir, did, logPath } = await createSavedVh()
+        try {
+          const baseText = await readFile(logPath, 'utf8')
+          const updateKeysPath = join(didsDir, 'vh', `${did}.update-keys.json`)
+          const baseUpdateKeys = await readFile(updateKeysPath, 'utf8')
+          await appendUnchecked(did, 'dwn')
+          const servedText = await readFile(logPath, 'utf8')
+          // Roll back the log and its update keys, then append a different
+          // second entry.
+          await writeFile(logPath, baseText)
+          await writeFile(updateKeysPath, baseUpdateKeys)
+          await appendUnchecked(did, 'other')
+          const localText = await readFile(logPath, 'utf8')
+          mockServedLog({ status: 200, body: servedText })
+
+          await makeDidCommand().parseAsync(
+            ['remove-service', did, '--id', 'other', '--yes', '--src', src],
+            { from: 'user' }
+          )
+          assert.equal(exitCode, 1)
+          assert.ok(errors.join('\n').includes('diverged'), errors.join('\n'))
+          assert.equal(await readFile(logPath, 'utf8'), localText)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('reports a failed fetch with a hint to omit --src', async () => {
+        const { didsDir, did, logPath } = await createSavedVh()
+        try {
+          const localText = await readFile(logPath, 'utf8')
+          mockServedLog({ status: 500 })
+          await addService(did, 'files', '--src', src)
+          assert.equal(exitCode, 1)
+          const message = errors.join('\n')
+          assert.ok(message.includes('HTTP 500'), message)
+          assert.ok(message.includes('Omit --src'), message)
+          assert.ok(!message.includes('--offline'), message)
+          assert.equal(await readFile(logPath, 'utf8'), localText)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('names did:vh when the served log is not a log', async () => {
+        const { didsDir, did } = await createSavedVh()
+        try {
+          mockServedLog({ status: 200, body: 'null\n' })
+          await addService(did, 'files', '--src', src)
+          assert.equal(exitCode, 1)
+          const message = errors.join('\n')
+          assert.ok(message.includes('not a valid did:vh log'), message)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('refuses --src together with --offline without fetching', async () => {
+        const { didsDir, did, logPath } = await createSavedVh()
+        try {
+          const fetchMock = forbidFetch()
+          await addService(did, 'files', '--src', src, '--offline')
+          assert.equal(exitCode, 1)
+          assert.ok(
+            errors.join('\n').includes('--src and --offline'),
+            errors.join('\n')
+          )
+          assert.equal(fetchMock.mock.callCount(), 0)
+          assert.equal((await logLines(logPath)).length, 1)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('refuses a --src that is not a usable location', async () => {
+        const { didsDir, did, logPath } = await createSavedVh()
+        try {
+          const fetchMock = forbidFetch()
+          for (const badSrc of [
+            'http://example.com/dids',
+            'https://example.com/dids?x=1',
+            'not a url'
+          ]) {
+            exitCode = undefined
+            errors.length = 0
+            await addService(did, 'files', '--src', badSrc)
+            assert.equal(exitCode, 1, badSrc)
+            assert.ok(
+              errors.join('\n').includes('Invalid --src'),
+              errors.join('\n')
+            )
+          }
+          assert.equal(fetchMock.mock.callCount(), 0)
+          assert.equal((await logLines(logPath)).length, 1)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+
+      it('refuses --src for a did:webvh DID', async () => {
+        const didsDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
+        process.env.DIDS_DIR = didsDir
+        try {
+          await createWebvh('--save')
+          const did = JSON.parse(logs[0]).id
+          errors.length = 0
+          const fetchMock = forbidFetch()
+          await addService(did, 'files', '--src', src)
+          assert.equal(exitCode, 1)
+          assert.ok(
+            errors.join('\n').includes('--src is only supported for did:vh'),
+            errors.join('\n')
+          )
+          assert.equal(fetchMock.mock.callCount(), 0)
+        } finally {
+          await rm(didsDir, { recursive: true })
+        }
+      })
+    })
   })
 })
 

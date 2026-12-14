@@ -229,6 +229,8 @@ export function assertKeyNotListed({
  * @param [options.yes] {boolean}   Skip the confirmation prompt.
  * @param [options.offline] {boolean}   Skip the fast-forward check against
  *   the served log.
+ * @param [options.src] {string}   did:vh only: the location the log is
+ *   served from. The fast-forward check then runs against `<src>/did.jsonl`.
  * @returns {Promise<number>}   The process exit code.
  */
 export async function runReplaceKey({
@@ -238,7 +240,8 @@ export async function runReplaceKey({
   purpose,
   keepOldKey,
   yes,
-  offline
+  offline,
+  src
 }: {
   didRef: string
   verificationKey: string
@@ -247,6 +250,7 @@ export async function runReplaceKey({
   keepOldKey?: boolean
   yes?: boolean
   offline?: boolean
+  src?: string
 }): Promise<number> {
   let resolved: string | undefined
   try {
@@ -348,6 +352,7 @@ export async function runReplaceKey({
     },
     yes,
     keepOldKey,
-    offline
+    offline,
+    src
   })
 }

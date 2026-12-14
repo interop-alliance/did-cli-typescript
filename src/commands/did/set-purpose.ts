@@ -28,6 +28,8 @@ import { isLogBackedDid, runWebvhDocumentUpdate } from './webvh-update.js'
  * @param [options.yes] {boolean}   Skip the confirmation prompt.
  * @param [options.offline] {boolean}   Skip the fast-forward check against
  *   the served log.
+ * @param [options.src] {string}   did:vh only: the location the log is
+ *   served from. The fast-forward check then runs against `<src>/did.jsonl`.
  * @returns {Promise<number>}   The process exit code.
  */
 export async function runSetPurpose({
@@ -36,7 +38,8 @@ export async function runSetPurpose({
   purpose,
   keepOldKey,
   yes,
-  offline
+  offline,
+  src
 }: {
   didRef: string
   vmId?: string
@@ -44,6 +47,7 @@ export async function runSetPurpose({
   keepOldKey?: boolean
   yes?: boolean
   offline?: boolean
+  src?: string
 }): Promise<number> {
   let resolved: string | undefined
   try {
@@ -103,6 +107,7 @@ export async function runSetPurpose({
     },
     yes,
     keepOldKey,
-    offline
+    offline,
+    src
   })
 }

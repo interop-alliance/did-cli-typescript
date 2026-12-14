@@ -13,6 +13,13 @@
 
 ### Added
 
+- `--src <url>` on the did:vh update commands (`did add-key`,
+  `did add-service`, `did remove-service` and `did webvh rotate-keys`,
+  `replace-key` and `set-purpose`, with their `did vh` forms). It runs the
+  fast-forward check against the log served at `<url>/did.jsonl` before
+  signing. Without it, no check runs. A 404 at that address passes with a note
+  on stderr. It is refused on a did:webvh and with `--offline`.
+
 - ML-DSA update keys for did:webvh and did:vh. `--update-key-type` on
   `did create webvh` and `did create vh` takes `ed25519` (default),
   `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`, and the log entry proofs use the

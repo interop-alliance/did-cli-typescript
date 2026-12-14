@@ -36,7 +36,13 @@ export { parseDidLog } from './did/webvh-update.js'
 
 const OFFLINE_HELP =
   'skip the fast-forward check against the served did:webvh log (a ' +
-  'did:vh DID has no served location, so the check never runs for it)'
+  'did:vh DID has no served location, so the check runs for it only ' +
+  'with --src)'
+
+const SRC_HELP =
+  'did:vh only: the location the log is served from, as in the src DID ' +
+  'URL parameter; runs the fast-forward check against <url>/did.jsonl ' +
+  'before signing'
 
 const VM_ID_HELP =
   'the verification method to act on, by id or fragment (needed when the ' +
@@ -207,6 +213,7 @@ export function makeDidCommand(): Command {
     )
     .option('-y, --yes', 'skip the did:webvh / did:vh confirmation prompt')
     .option('--offline', OFFLINE_HELP)
+    .option('--src <url>', SRC_HELP)
     .action(
       (
         didRef: string,
@@ -218,6 +225,7 @@ export function makeDidCommand(): Command {
           keepOldKey?: boolean
           yes?: boolean
           offline?: boolean
+          src?: string
         }
       ) => runAndExit(runAddKeyForRef({ didRef, ...options }))
     )
@@ -256,6 +264,7 @@ export function makeDidCommand(): Command {
     )
     .option('-y, --yes', 'skip the did:webvh / did:vh confirmation prompt')
     .option('--offline', OFFLINE_HELP)
+    .option('--src <url>', SRC_HELP)
     .action(
       async (
         did: string,
@@ -267,6 +276,7 @@ export function makeDidCommand(): Command {
           keepOldKey?: boolean
           yes?: boolean
           offline?: boolean
+          src?: string
         }
       ) => {
         try {
@@ -296,7 +306,8 @@ export function makeDidCommand(): Command {
             transform,
             yes: options.yes,
             keepOldKey: options.keepOldKey,
-            offline: options.offline
+            offline: options.offline,
+            src: options.src
           })
         )
       }
@@ -323,6 +334,7 @@ export function makeDidCommand(): Command {
     )
     .option('-y, --yes', 'skip the did:webvh / did:vh confirmation prompt')
     .option('--offline', OFFLINE_HELP)
+    .option('--src <url>', SRC_HELP)
     .action(
       async (
         did: string,
@@ -331,6 +343,7 @@ export function makeDidCommand(): Command {
           keepOldKey?: boolean
           yes?: boolean
           offline?: boolean
+          src?: string
         }
       ) => {
         const transform = (
@@ -348,7 +361,8 @@ export function makeDidCommand(): Command {
             transform,
             yes: options.yes,
             keepOldKey: options.keepOldKey,
-            offline: options.offline
+            offline: options.offline,
+            src: options.src
           })
         )
       }
@@ -473,6 +487,7 @@ export function makeDidCommand(): Command {
     )
     .option('-y, --yes', 'skip the confirmation prompt')
     .option('--offline', OFFLINE_HELP)
+    .option('--src <url>', SRC_HELP)
     .action(
       (
         didRef: string,
@@ -485,6 +500,7 @@ export function makeDidCommand(): Command {
           withSeed?: boolean
           yes?: boolean
           offline?: boolean
+          src?: string
         }
       ) => runAndExit(runRotateKeys({ didRef, ...options }))
     )
@@ -518,6 +534,7 @@ export function makeDidCommand(): Command {
     )
     .option('-y, --yes', 'skip the confirmation prompt')
     .option('--offline', OFFLINE_HELP)
+    .option('--src <url>', SRC_HELP)
     .action(
       (
         didRef: string,
@@ -528,6 +545,7 @@ export function makeDidCommand(): Command {
           keepOldKey?: boolean
           yes?: boolean
           offline?: boolean
+          src?: string
         }
       ) => runAndExit(runReplaceKey({ didRef, ...options }))
     )
@@ -556,6 +574,7 @@ export function makeDidCommand(): Command {
     )
     .option('-y, --yes', 'skip the confirmation prompt')
     .option('--offline', OFFLINE_HELP)
+    .option('--src <url>', SRC_HELP)
     .action(
       (
         didRef: string,
@@ -565,6 +584,7 @@ export function makeDidCommand(): Command {
           keepOldKey?: boolean
           yes?: boolean
           offline?: boolean
+          src?: string
         }
       ) => runAndExit(runSetPurpose({ didRef, ...options }))
     )
