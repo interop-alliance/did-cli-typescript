@@ -8,9 +8,17 @@
   action vocabulary is `GET`, `PUT`, `POST` and `DELETE`, and the default is
   `GET PUT POST`. A HEAD request's invocation names `GET`. `HEAD` gets the same
   unknown-action error as any other verb outside the vocabulary.
+- `did create peer --key-agreement` now uses the X25519 key derived from the
+  secret key seed (the `x25519-key-derivation` key, as for `key create --type
+  x25519`), instead of converting the Ed25519 key. It is random when no seed is
+  set. DIDs created with this flag for a given seed change.
 
 ### Added
 
+- `--with-seed` and `SECRET_KEY_SEED` work with `key create --type x25519` and
+  `did add-key --type x25519`. The X25519 secret is derived from the secret key
+  seed with HKDF-SHA256 (empty salt) under the info label
+  `x25519-key-derivation`.
 - `key create --type ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` generate
   post-quantum ML-DSA signing keys, serialized as Multikey with a
   `secretSeedMultibase`. `key list`, `show`, `meta` and `remove` handle them.
@@ -38,8 +46,7 @@
   issuer whose log is in local storage.
 - `did create peer` creates a `did:peer` numalgo 4 DID. It supports
   `--type ed25519` (seed-derivable) and `--type ecdsa`. The new
-  `--key-agreement` option also derives an X25519 `keyAgreement` key from the
-  Ed25519 key. It is rejected for other methods and with `--type ecdsa`.
+  `--key-agreement` option also adds an X25519 `keyAgreement` key. It is rejected for other methods and with `--type ecdsa`.
 - `did get` resolves `did:peer` offline. A long form resolves from the DID
   itself. A short form resolves from the locally stored did:peer DIDs.
 - With `--save`, `did:peer` artifacts are filed under the short form, because

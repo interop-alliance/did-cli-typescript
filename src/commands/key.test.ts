@@ -10,6 +10,7 @@ import {
   IdDecoder
 } from '@digitalcredentials/bnid'
 import * as MldsaMultikey from '@interop/mldsa-multikey'
+import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 import { makeKeyCommand } from './key.js'
 import { makeDidCommand } from './did.js'
 
@@ -348,13 +349,43 @@ describe('did key', () => {
       assert.ok(parsed.privateKeyMultibase)
     })
 
-    it('exits with error for x25519 --with-seed', async () => {
+    it('x25519 --with-seed wraps output with secretKeySeed and keyPair', async () => {
       await makeKeyCommand().parseAsync(
         ['create', '--type', 'x25519', '--with-seed'],
         { from: 'user' }
       )
-      assert.equal(exitCode, 1)
-      assert.ok(errors[0].includes('--with-seed'))
+      const parsed = JSON.parse(logs[0])
+      assert.ok(parsed.secretKeySeed)
+      assert.equal(parsed.keyPair.type, 'X25519KeyAgreementKey2020')
+      assert.match(parsed.keyPair.publicKeyMultibase, /^z6LS/)
+    })
+
+    it('x25519 derives a domain-separated key from SECRET_KEY_SEED', async () => {
+      const secretKeySeed = await generateSecretKeySeed()
+      process.env.SECRET_KEY_SEED = secretKeySeed
+      try {
+        const seedBytes = decodeSecretKeySeed({ secretKeySeed })
+        await makeKeyCommand().parseAsync(['create', '--type', 'x25519'], {
+          from: 'user'
+        })
+        const parsed = JSON.parse(logs[0])
+        // the X25519 secret is HKDF-SHA256(secret key seed, empty salt, label)
+        const expected = X25519KeyAgreementKey2020.fromRawSecret({
+          secret: new Uint8Array(
+            hkdfSync(
+              'sha256',
+              seedBytes,
+              new Uint8Array(0),
+              'x25519-key-derivation',
+              32
+            )
+          )
+        })
+        assert.equal(parsed.publicKeyMultibase, expected.publicKeyMultibase)
+        assert.equal(parsed.privateKeyMultibase, expected.privateKeyMultibase)
+      } finally {
+        delete process.env.SECRET_KEY_SEED
+      }
     })
 
     it('saves an x25519 key with an x25519-tagged filename', async () => {

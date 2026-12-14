@@ -4,6 +4,7 @@
  * derives an Ed25519 key; `--with-seed` asks for one to be generated when the
  * env var is not set, so it can be echoed back to the user.
  */
+import { hkdfSync } from 'node:crypto'
 import {
   decodeSecretKeySeed,
   generateSecretKeySeed
@@ -47,4 +48,26 @@ export async function deriveSeed({
     }
   }
   return { secretKeySeed, seedBytes }
+}
+
+/**
+ * Derive 32 bytes from a secret key seed with HKDF-SHA256, an empty salt, and
+ * the given info label. Each key type uses its own label, so one
+ * `SECRET_KEY_SEED` gives unrelated keys for each type.
+ *
+ * @param options {object}
+ * @param options.seedBytes {Uint8Array}   the decoded secret key seed
+ * @param options.label {string}   the HKDF info label (ASCII)
+ * @returns {Uint8Array}   the 32 derived bytes
+ */
+export function deriveLabeledBytes({
+  seedBytes,
+  label
+}: {
+  seedBytes: Uint8Array
+  label: string
+}): Uint8Array {
+  return new Uint8Array(
+    hkdfSync('sha256', seedBytes, new Uint8Array(0), label, 32)
+  )
 }

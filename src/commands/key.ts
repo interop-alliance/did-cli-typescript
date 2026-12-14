@@ -46,6 +46,7 @@ import {
   SUPPORTED_MLDSA_TYPES
 } from '../keys/mldsa.js'
 import { deriveSeed } from '../keys/seed.js'
+import { generateX25519Key } from '../keys/x25519.js'
 import { runAndExit } from './was/shared.js'
 import {
   applyMetaEdits,
@@ -260,15 +261,10 @@ export async function runCreate(options: {
       return 0
     }
     case 'x25519': {
-      if (options.withSeed) {
-        console.error(
-          '--with-seed is not supported for x25519 keys; X25519 key ' +
-            'generation is non-deterministic and cannot be derived ' +
-            'from a seed.'
-        )
-        return 1
-      }
-      const keyPair = await X25519KeyAgreementKey2020.generate()
+      const { secretKeySeed, seedBytes } = await deriveSeed({
+        withSeed: options.withSeed
+      })
+      const keyPair = await generateX25519Key({ seedBytes })
       const exported = await exportStoredKey(keyPair)
       if (options.save) {
         const now = new Date()
@@ -277,7 +273,10 @@ export async function runCreate(options: {
         const storageId = `${date}-x25519-${rawId}`.replaceAll(':', '_')
         await saveCreatedKey({ storageId, data: exported, now, options })
       }
-      console.log(JSON.stringify(exported, null, 2))
+      const output = options.withSeed
+        ? { secretKeySeed, keyPair: exported }
+        : exported
+      console.log(JSON.stringify(output, null, 2))
       return 0
     }
     case 'hmac': {

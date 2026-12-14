@@ -114,8 +114,8 @@ export function makeDidCommand(): Command {
     )
     .option(
       '--key-agreement',
-      'did:peer only: also derive an X25519 keyAgreement key from the ' +
-        'Ed25519 verification key (reuses its key material for encryption)'
+      'did:peer only: also add an X25519 keyAgreement key, derived from ' +
+        'the secret key seed like `key create --type x25519`'
     )
     .option(
       '--with-seed',

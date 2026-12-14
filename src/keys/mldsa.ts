@@ -6,7 +6,6 @@
  * `@interop/mldsa-multikey` (`ML-DSA-44` / `ML-DSA-65` / `ML-DSA-87`), and
  * derives an ML-DSA key seed from the CLI's secret key seed.
  */
-import { hkdfSync } from 'node:crypto'
 import {
   ALGORITHM,
   isSupportedAlgorithm,
@@ -16,6 +15,7 @@ import {
 } from '@interop/mldsa-multikey'
 import type { MldsaAlgorithm } from '@interop/mldsa-multikey'
 import { base64urlnopad } from '@scure/base'
+import { deriveLabeledBytes } from './seed.js'
 
 // Human-readable list of accepted ML-DSA key types, for `--help` text and
 // error messages.
@@ -91,8 +91,8 @@ export function deriveMldsaSeed({
   seedBytes: Uint8Array
   algorithm: MldsaAlgorithm
 }): Uint8Array {
-  const info = `${algorithm.toLowerCase()}-key-derivation`
-  return new Uint8Array(
-    hkdfSync('sha256', seedBytes, new Uint8Array(0), info, 32)
-  )
+  return deriveLabeledBytes({
+    seedBytes,
+    label: `${algorithm.toLowerCase()}-key-derivation`
+  })
 }

@@ -126,10 +126,28 @@ the relevant command section below.
 | -------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WALLET_DIR`               | all                        | Wallet collections directory (`keys/`, `zcaps/`, `credentials/`, `was-spaces/`). Defaults to `~/.config/did-cli-wallet/` (honors `XDG_CONFIG_HOME`). |
 | `DIDS_DIR`                 | `did`                      | DID-documents directory. Defaults to `<WALLET_DIR>/dids/`.                                                                                           |
-| `SECRET_KEY_SEED`          | `key create`, `did create` | Multibase-encoded seed for deterministic key/DID generation. Not supported with `--type ecdsa` or `--type x25519`.                                   |
+| `SECRET_KEY_SEED`          | `key create`, `did create` | Multibase-encoded secret key seed for deterministic key/DID generation. See [Seed behavior](#seed-behavior).                                         |
 | `WAS_DID`                  | `was`                      | Default signing DID (or stored-DID handle) when `--did` is omitted.                                                                                  |
 | `WAS_SERVER_URL`           | `was`                      | Default WAS server base URL when `--server` (or `--exchange` for `request-grant`) is omitted.                                                        |
 | `ZCAP_CONTROLLER_KEY_SEED` | `zcap`                     | Controller signing-key seed for delegating capabilities.                                                                                             |
+
+### Seed behavior
+
+`SECRET_KEY_SEED` (or `--with-seed`, which generates one) is a multibase-encoded
+secret key seed. Each key type uses it as follows:
+
+| Key type                              | Seed supported | Key derived from the secret key seed                 | Label                                                      |
+| ------------------------------------- | -------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
+| `ed25519`                             | Yes            | The seed bytes are the 32-byte Ed25519 seed          | None                                                       |
+| `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` | Yes            | HKDF-SHA256, empty salt, 32 bytes. FIPS 204 key seed | `ml-dsa-44-key-derivation` (`-65-`, `-87-` for the others) |
+| `x25519`                              | Yes            | HKDF-SHA256, empty salt, 32 bytes. Raw X25519 secret | `x25519-key-derivation`                                    |
+| `ecdsa`, `hmac`, `aes256`             | No             | Generation is random. The seed options are rejected  | None                                                       |
+
+One seed gives an independent key for each algorithm, because each label
+separates the derivations. Ed25519 uses the seed directly and has no label.
+
+`did create peer --key-agreement` uses the same `x25519-key-derivation` key as
+`key create --type x25519` for the same seed. Without a seed, it is random.
 
 ### File Permissions
 
@@ -247,11 +265,8 @@ the key's short `zQm...` id (a SHA-256 multihash of the public key) instead of
 the full fingerprint. ML-DSA keys are supported by the `key` commands only. They
 cannot be used with `did create` or `vc issue` yet.
 
-`--with-seed` and `SECRET_KEY_SEED` work as for Ed25519. The ML-DSA key seed is
-not the secret key seed itself. It is derived with HKDF-SHA256 (empty salt, 32
-bytes out) under an info label that names the parameter set, such as
-`ml-dsa-44-key-derivation`. The same `SECRET_KEY_SEED` therefore gives an
-unrelated key for each parameter set and for Ed25519.
+`--with-seed` and `SECRET_KEY_SEED` are supported. The key seed is derived per
+parameter set (see [Seed behavior](#seed-behavior)).
 
 ```
 SECRET_KEY_SEED=z1Aaj5A4UCsd... ./di key create --type ml-dsa-44
@@ -275,8 +290,8 @@ private key in multibase encoding:
 }
 ```
 
-Like ECDSA, X25519 key generation is non-deterministic, so `--with-seed` and
-`SECRET_KEY_SEED` are not supported with `--type x25519`.
+`--with-seed` and `SECRET_KEY_SEED` are supported, and `did add-key --type
+x25519` derives its key the same way (see [Seed behavior](#seed-behavior)).
 
 Generate a `Sha256HmacKey2019` HMAC key -- a 32-byte symmetric secret used to
 HMAC-blind EDV index attributes (
@@ -627,11 +642,11 @@ is rejected:
 ./di did add-key did:web:example.com --type x25519
 ```
 
-For Ed25519 keys, the new key is derived from a seed (as with `did create`):
-pass `--with-seed` to generate (and print) a fresh seed, or set`SECRET_KEY_SEED`
-to derive the key deterministically. ECDSA and X25519 keys are not
-seed-derivable, so `--with-seed` is not supported with `--type ecdsa` or
-`--type x25519`:
+For Ed25519 and X25519 keys, the new key is derived from a seed. Pass
+`--with-seed` to generate (and print) a fresh seed, or set `SECRET_KEY_SEED` to
+derive the key deterministically. See [Seed behavior](#seed-behavior). ECDSA
+keys are not seed-derivable, so `--with-seed` is not supported with
+`--type ecdsa`:
 
 ```
 ./di did add-key did:web:example.com --with-seed
@@ -811,12 +826,14 @@ the key fingerprint (`#z6Mk...`). The document's `alsoKnownAs` carries the
 short form, `did:peer:4{hash}`.
 
 `--type ed25519` (the default) and `--type ecdsa --curve ...` work as for
-`did:key`. Ed25519 keys are seed-derivable, so `--with-seed` works too.
+`did:key`. Ed25519 keys are seed-derivable, so `--with-seed` works too. The
+`--key-agreement` key is derived from the same seed under its own label (see
+[Seed behavior](#seed-behavior)).
 
-Pass `--key-agreement` to also derive an X25519 `keyAgreement` key from the
-Ed25519 key. It is off by default because it reuses one key's material for
-both signing and encryption. The option is only valid for `did:peer`, and it
-is rejected with `--type ecdsa`:
+Pass `--key-agreement` to also add an X25519 `keyAgreement` key. It is the
+same key `key create --type x25519` gives for the same `SECRET_KEY_SEED`, and
+it is random when no seed is set. The option is only valid for `did:peer`, and
+it is rejected with `--type ecdsa`:
 
 ```
 ./di did create peer --key-agreement
@@ -875,7 +892,7 @@ Flags:
   [did:webvh fast-forward check](#didwebvh-fast-forward-check)).
 - `--with-seed` -- emit the secret key seed of the new/next update key this
   rotation generates (the staged next key when pre-rotation stays armed, or the
-  freshly generated active key in an ordinary rotation). Honors`SECRET_KEY_SEED`
+  freshly generated active key in an ordinary rotation). Honors `SECRET_KEY_SEED`
   if set, otherwise generates a seed. Rejected for a rotation that generates no
   new key (a bare `--stop-prerotation` reveal, or rotating to an external
   `--update-key`).

@@ -7,6 +7,9 @@ import { resolveDIDFromLog } from '@interop/did-method-webvh'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import { makeDidCommand, parseDidLog } from './did.js'
 import { makeKeyCommand } from './key.js'
+import { decodeSecretKeySeed } from '@digitalcredentials/bnid'
+import { generateX25519Key } from '../keys/x25519.js'
+import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 
 /**
  * Resolve a locally-stored did:webvh history log to its accumulated metadata,
@@ -362,7 +365,7 @@ describe('di did', () => {
         assert.equal(JSON.parse(logs[0]).id, first.id)
       })
 
-      it('--key-agreement adds a derived X25519 keyAgreement key', async () => {
+      it('--key-agreement adds an X25519 keyAgreement key', async () => {
         await makeDidCommand().parseAsync(
           ['create', 'peer', '--key-agreement'],
           { from: 'user' }
@@ -375,6 +378,28 @@ describe('di did', () => {
         assert.ok(agreement, 'expected an X25519 verification method')
         assert.equal(agreement.controller, id)
         assert.deepEqual(didDocument.keyAgreement, [agreement.id])
+      })
+
+      it('--key-agreement key is the x25519-key-derivation key for the seed', async () => {
+        await makeDidCommand().parseAsync(
+          ['create', 'peer', '--key-agreement', '--with-seed'],
+          { from: 'user' }
+        )
+        const { didDocument, secretKeySeed } = JSON.parse(logs[0])
+        const seedBytes = decodeSecretKeySeed({ secretKeySeed })
+        const agreement = didDocument.verificationMethod.find(
+          (vm: { type: string }) => vm.type === 'X25519KeyAgreementKey2020'
+        )
+        const derived = await generateX25519Key({ seedBytes })
+        assert.equal(agreement.publicKeyMultibase, derived.publicKeyMultibase)
+        const ed25519 = await Ed25519VerificationKey.generate({
+          seed: seedBytes
+        })
+        const converted = X25519KeyAgreementKey2020.fromEd25519(ed25519)
+        assert.notEqual(
+          agreement.publicKeyMultibase,
+          converted.publicKeyMultibase
+        )
       })
 
       it('rejects --key-agreement for other methods', async () => {
@@ -3319,7 +3344,7 @@ describe('di did', () => {
       }
     })
 
-    it('exits with error for x25519 --with-seed', async () => {
+    it('x25519 --with-seed echoes the secretKeySeed', async () => {
       const didsDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
       process.env.DIDS_DIR = didsDir
       try {
@@ -3335,8 +3360,12 @@ describe('di did', () => {
           ['add-key', did, '--type', 'x25519', '--with-seed'],
           { from: 'user' }
         )
-        assert.equal(exitCode, 1)
-        assert.ok(errors[0].includes('--with-seed'))
+        const parsed = JSON.parse(logs[0])
+        assert.ok(parsed.secretKeySeed)
+        assert.equal(
+          parsed.didDocument.keyAgreement[0].type,
+          'X25519KeyAgreementKey2020'
+        )
       } finally {
         await rm(didsDir, { recursive: true })
       }

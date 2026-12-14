@@ -12,7 +12,6 @@ import * as didWeb from '@interop/did-web-resolver'
 import { type DataIntegrityProofPurpose } from '@interop/did-method-webvh'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import * as EcdsaMultikey from '@interop/ecdsa-multikey'
-import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 import type { IDidDocument } from '@interop/data-integrity-core'
 import {
   loadDidDocument,
@@ -30,6 +29,7 @@ import {
 } from '../../keys/ecdsa.js'
 import { exportStoredKey } from '../../keys/export.js'
 import { deriveSeed } from '../../keys/seed.js'
+import { generateX25519Key } from '../../keys/x25519.js'
 import { exportUpdateKey, generateStagedKey } from '../../keys/webvh-update.js'
 import { requireSaveForMetaFlags } from '../collection-command.js'
 import {
@@ -224,7 +224,7 @@ type VerificationKeyPair =
  * @param options.type {string}   Key type (ed25519 or ecdsa).
  * @param options.curve {string}   ECDSA curve, for `--type ecdsa`.
  * @param [options.withSeed] {boolean}   Include/derive the secret key seed.
- * @returns {Promise<{ keyPair: VerificationKeyPair, secretKeySeed?: string } | undefined>}
+ * @returns {Promise<{ keyPair: VerificationKeyPair, secretKeySeed?: string, seedBytes?: Uint8Array } | undefined>}
  */
 async function generateVerificationKeyPair({
   type,
@@ -235,7 +235,12 @@ async function generateVerificationKeyPair({
   curve: string
   withSeed?: boolean
 }): Promise<
-  { keyPair: VerificationKeyPair; secretKeySeed?: string } | undefined
+  | {
+      keyPair: VerificationKeyPair
+      secretKeySeed?: string
+      seedBytes?: Uint8Array
+    }
+  | undefined
 > {
   switch (type) {
     case 'ed25519': {
@@ -243,7 +248,7 @@ async function generateVerificationKeyPair({
       const keyPair = await Ed25519VerificationKey.generate({
         seed: seedBytes
       })
-      return { keyPair, secretKeySeed }
+      return { keyPair, secretKeySeed, seedBytes }
     }
     case 'ecdsa': {
       if (rejectSeedForNonDeterministic({ withSeed, keyLabel: 'ecdsa' })) {
@@ -285,8 +290,8 @@ async function exportStoredKeys(
 }
 
 /**
- * Guard a non-deterministic key type against `--with-seed`: ECDSA and X25519
- * keys are generated non-deterministically and cannot be derived from a seed.
+ * Guard a non-deterministic key type against `--with-seed`: ECDSA keys are
+ * generated non-deterministically and cannot be derived from a seed.
  * Prints the error and returns true when the flag was wrongly supplied.
  *
  * @param options {object}
@@ -438,8 +443,9 @@ async function finishCreate({
  *   relationships (default: `DEFAULT_VERIFICATION_PURPOSES`).
  * @param [options.vmIdFragment] {string}   did:webvh verification method id
  *   fragment mode: short or multibase (default: the library default).
- * @param [options.keyAgreement] {boolean}   did:peer: also derive an X25519
- *   keyAgreement key from the Ed25519 verification key.
+ * @param [options.keyAgreement] {boolean}   did:peer: also add an X25519
+ *   keyAgreement key, derived from the secret key seed like `key create
+ *   --type x25519` (random when no seed is in play).
  * @param [options.withSeed] {boolean}   Include/derive the secret key seed.
  * @param [options.save] {boolean}   Save the DID to local storage.
  * @param [options.handle] {string}   Short tag stored in the metadata sidecar.
@@ -792,7 +798,7 @@ export async function runCreate(options: {
       // document, so no URL is needed.
       if (options.keyAgreement && options.type !== 'ed25519') {
         console.error(
-          '--key-agreement derives an X25519 key from an Ed25519 key; ' +
+          '--key-agreement is only supported with --type ed25519; ' +
             `it is not supported with --type ${options.type}`
         )
         return 1
@@ -801,17 +807,19 @@ export async function runCreate(options: {
       if (!generated) {
         return 1
       }
-      const { keyPair, secretKeySeed } = generated
+      const { keyPair, secretKeySeed, seedBytes } = generated
 
-      // Deriving an X25519 key agreement key reuses the Ed25519 key's
-      // material for encryption, so it is opt-in (--key-agreement).
+      // The key agreement key is opt-in (--key-agreement). It is the same
+      // key `key create --type x25519` gives for this seed (random when
+      // there is no seed).
+      const keyAgreementKeyPair = options.keyAgreement
+        ? await generateX25519Key({ seedBytes })
+        : undefined
       const didPeerDriver = didPeer.driver()
-      didPeerDriver.use({
-        keyPairClass: Ed25519VerificationKey,
-        enableEncryptionKeyDerivation: options.keyAgreement === true
-      })
+      didPeerDriver.use({ keyPairClass: Ed25519VerificationKey })
       const { didDocument, keyPairs } = await didPeerDriver.generate({
-        verificationKeyPair: keyPair
+        verificationKeyPair: keyPair,
+        keyAgreementKeyPair
       })
       return finishCreate({
         method: 'peer',
@@ -890,7 +898,7 @@ export async function runAddKey(options: {
     return 1
   }
 
-  // ed25519 keys are derived from a seed; ecdsa and x25519 keys are
+  // ed25519 and x25519 keys are derived from a seed; ecdsa keys are
   // generated non-deterministically and have no seed.
   let secretKeySeed: string | undefined
   let keyPair: any
@@ -917,15 +925,11 @@ export async function runAddKey(options: {
     }
     keyPair = await EcdsaMultikey.generate({ curve })
   } else {
-    if (
-      rejectSeedForNonDeterministic({
-        withSeed: options.withSeed,
-        keyLabel: 'x25519'
-      })
-    ) {
-      return 1
-    }
-    keyPair = await X25519KeyAgreementKey2020.generate()
+    let seedBytes: Uint8Array | undefined
+    ;({ secretKeySeed, seedBytes } = await deriveSeed({
+      withSeed: options.withSeed
+    }))
+    keyPair = await generateX25519Key({ seedBytes })
   }
 
   const keyPairs = new Map<string, AbstractKeyPair>()
