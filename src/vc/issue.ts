@@ -16,37 +16,50 @@
  */
 import { Ed25519Signature2020, eddsaRdfc2022 } from '@interop/ed25519-signature'
 import { ecdsaRdfc2019 } from '@interop/ecdsa-signature'
+import {
+  mldsa44Jcs2024,
+  mldsa65Jcs2024,
+  mldsa87Jcs2024
+} from '@interop/mldsa-signature'
+import type { MldsaAlgorithm } from '@interop/mldsa-multikey'
 import { DataIntegrityProof } from '@interop/data-integrity-proof'
 import { issue, type IssueCredentialOptions } from '@interop/vc'
-import type { IDidDocument, ISigner } from '@interop/data-integrity-core'
+import jsonld from '@interop/jsonld'
+import type { IDidDocument } from '@interop/data-integrity-core'
 import { documentLoader } from '../documentLoader.js'
 import { loadDidDocument } from '../storage.js'
 import {
   keyIdForPurpose,
   loadStoredSigner,
-  type KeyType
+  type StoredSigner
 } from '../keys/stored-key.js'
 
 /**
  * The supported `--suite` values per key type. The signing key's type (read
  * from its multibase header) determines which suites are usable; an ed25519 key
- * cannot sign with an ecdsa cryptosuite and vice versa. ML-DSA keys have no
- * suite wired up yet.
+ * cannot sign with an ecdsa cryptosuite and vice versa. An ML-DSA key is listed
+ * by parameter set, each with its one cryptosuite.
  */
 const SUPPORTED_SUITES: Record<
-  Exclude<KeyType, 'ml-dsa'>,
+  'ed25519' | 'ecdsa' | MldsaAlgorithm,
   readonly string[]
 > = {
   ed25519: ['eddsa-rdfc-2022', 'Ed25519Signature2020'],
-  ecdsa: ['ecdsa-rdfc-2019']
+  ecdsa: ['ecdsa-rdfc-2019'],
+  'ML-DSA-44': [mldsa44Jcs2024.name],
+  'ML-DSA-65': [mldsa65Jcs2024.name],
+  'ML-DSA-87': [mldsa87Jcs2024.name]
 }
 
 /**
  * The default `--suite` for each key type, used when no `--suite` is given.
  */
-const DEFAULT_SUITE: Record<Exclude<KeyType, 'ml-dsa'>, string> = {
+const DEFAULT_SUITE: Record<keyof typeof SUPPORTED_SUITES, string> = {
   ed25519: 'eddsa-rdfc-2022',
-  ecdsa: 'ecdsa-rdfc-2019'
+  ecdsa: 'ecdsa-rdfc-2019',
+  'ML-DSA-44': mldsa44Jcs2024.name,
+  'ML-DSA-65': mldsa65Jcs2024.name,
+  'ML-DSA-87': mldsa87Jcs2024.name
 }
 
 /**
@@ -120,27 +133,29 @@ function isAuthorizedForAssertion({
  * Builds the @interop/vc signature suite around a stored key's signer, wiring
  * the requested (or default) cryptosuite. The signing key's type selects the
  * available suites: ed25519 keys sign with `eddsa-rdfc-2022` (default) or
- * `Ed25519Signature2020`, and ecdsa keys sign with `ecdsa-rdfc-2019`.
+ * `Ed25519Signature2020`, and ecdsa keys sign with `ecdsa-rdfc-2019`. An
+ * ML-DSA key signs with the `mldsa44-jcs-2024`, `mldsa65-jcs-2024` or
+ * `mldsa87-jcs-2024` suite of its parameter set.
  *
  * @param options {object}
- * @param options.signer {ISigner}   The stored key's signer.
- * @param options.keyType {KeyType}   The stored key's type.
+ * @param options.storedSigner {StoredSigner}   The stored key's signer and
+ *   key type.
  * @param [options.suite] {string}   The requested suite, or undefined to use
  *   the key type's default.
  * @returns {DataIntegrityProof | Ed25519Signature2020}
  */
 function buildSuite({
-  signer,
-  keyType,
+  storedSigner,
   suite
 }: {
-  signer: ISigner
-  keyType: KeyType
+  storedSigner: StoredSigner
   suite?: string
 }): DataIntegrityProof | Ed25519Signature2020 {
-  if (keyType === 'ml-dsa') {
-    throw new Error('Issuing credentials with ML-DSA keys is not supported.')
-  }
+  const { signer } = storedSigner
+  const keyType =
+    storedSigner.keyType === 'ml-dsa'
+      ? storedSigner.algorithm
+      : storedSigner.keyType
   const resolvedSuite = suite ?? DEFAULT_SUITE[keyType]
   const supported = SUPPORTED_SUITES[keyType]
   if (!supported.includes(resolvedSuite)) {
@@ -157,9 +172,50 @@ function buildSuite({
       return new DataIntegrityProof({ signer, cryptosuite: eddsaRdfc2022 })
     case 'Ed25519Signature2020':
       return new Ed25519Signature2020({ signer })
+    case mldsa44Jcs2024.name:
+      return new DataIntegrityProof({
+        signer,
+        cryptosuite: mldsa44Jcs2024.createSignCryptosuite()
+      })
+    case mldsa65Jcs2024.name:
+      return new DataIntegrityProof({
+        signer,
+        cryptosuite: mldsa65Jcs2024.createSignCryptosuite()
+      })
+    case mldsa87Jcs2024.name:
+      return new DataIntegrityProof({
+        signer,
+        cryptosuite: mldsa87Jcs2024.createSignCryptosuite()
+      })
     default:
       // Unreachable: resolvedSuite was validated against SUPPORTED_SUITES above.
       throw new Error(`Unknown suite: ${resolvedSuite}`)
+  }
+}
+
+/**
+ * Checks that a credential is valid JSON-LD by expanding it in safe mode with
+ * the shared document loader. Expansion fails when a `@context` cannot be
+ * loaded or when the credential uses a term that no context defines. The rdfc
+ * suites run this check as part of canonicalization. The JCS suites sign the
+ * credential as plain JSON, so it is run for them here before signing.
+ *
+ * @param options {object}
+ * @param options.credential {object}   The unsigned credential.
+ * @returns {Promise<void>}
+ */
+async function assertValidJsonLd({
+  credential
+}: {
+  credential: object
+}): Promise<void> {
+  try {
+    await jsonld.expand(credential, { documentLoader, safe: true })
+  } catch (err) {
+    throw new Error(
+      `Credential is not valid JSON-LD: ${(err as Error).message}`,
+      { cause: err }
+    )
   }
 }
 
@@ -170,6 +226,8 @@ function buildSuite({
  * relationship; otherwise the first `assertionMethod` key is used. The matching
  * secret key is loaded from the DID's `<did>.keys.json` file. The credential's
  * `issuer` is set to the signing DID when absent, and must match it when present.
+ * A credential signed with an ML-DSA key is checked as JSON-LD first, since its
+ * JCS suite does not process the contexts.
  *
  * @param options {object}
  * @param options.credential {object}   The unsigned credential to issue.
@@ -177,7 +235,7 @@ function buildSuite({
  * @param [options.keyId] {string}   The verification method id to use.
  * @param [options.suite] {string}   The signature suite. Defaults to the signing
  *   key type's default (`eddsa-rdfc-2022` for ed25519, `ecdsa-rdfc-2019` for
- *   ecdsa).
+ *   ecdsa, the parameter set's `mldsa*-jcs-2024` suite for ML-DSA).
  * @returns {Promise<object>}   The issued credential.
  */
 export async function issueCredential({
@@ -210,11 +268,14 @@ export async function issueCredential({
     selectedKeyId = keyIdForPurpose({ didDocument, purpose: 'assertionMethod' })
   }
 
-  const { signer, keyType } = await loadStoredSigner({
+  const storedSigner = await loadStoredSigner({
     did,
     keyId: selectedKeyId
   })
-  const signatureSuite = buildSuite({ signer, keyType, suite })
+  const signatureSuite = buildSuite({ storedSigner, suite })
+  if (storedSigner.keyType === 'ml-dsa') {
+    await assertValidJsonLd({ credential })
+  }
 
   // The local credential / suite / loader shapes satisfy @interop/vc's
   // contracts structurally but are typed independently here; cast to the option

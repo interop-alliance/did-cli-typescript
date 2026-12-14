@@ -9,6 +9,16 @@ import * as didWeb from '@interop/did-web-resolver'
 import * as didPeer from '@interop/did-method-peer'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import * as EcdsaMultikey from '@interop/ecdsa-multikey'
+import * as MldsaMultikey from '@interop/mldsa-multikey'
+import type { MldsaAlgorithm } from '@interop/mldsa-multikey'
+import {
+  mldsa44Jcs2024,
+  mldsa65Jcs2024,
+  mldsa87Jcs2024
+} from '@interop/mldsa-signature'
+import { DataIntegrityProof } from '@interop/data-integrity-proof'
+import { verifyCredential } from '@interop/vc'
+import { documentLoader } from '../documentLoader.js'
 import {
   credentialStorageId,
   makeVcCommand,
@@ -503,6 +513,180 @@ describe('did vc issue with ecdsa', () => {
       registries: []
     })
     assert.equal(toSummary(result).checks.signature, true)
+  })
+})
+
+/**
+ * Builds a did:web whose one assertionMethod key is an ML-DSA key of the given
+ * parameter set (one host per set, since the shared resolver caches DID
+ * documents), saves its DID document and `<did>.keys.json` to the (temp)
+ * DIDs storage dir, and returns the DID id, the key id and the DID document.
+ */
+async function createSavedMldsaDid({
+  algorithm
+}: {
+  algorithm: MldsaAlgorithm
+}): Promise<{ did: string; keyId: string; didDocument: object }> {
+  const did = `did:web:${algorithm.toLowerCase()}.example.com`
+  const keyId = `${did}#mldsa`
+  const keyPair = await MldsaMultikey.generate({
+    id: keyId,
+    controller: did,
+    algorithm
+  })
+  const didDocument = {
+    '@context': [
+      'https://www.w3.org/ns/did/v1',
+      'https://w3id.org/security/multikey/v1'
+    ],
+    id: did,
+    verificationMethod: [await keyPair.export({ publicKey: true })],
+    assertionMethod: [keyId]
+  }
+  const exported = {
+    [keyId]: await keyPair.export({ publicKey: true, secretKey: true })
+  }
+  await saveToDids({ method: 'web', did, data: didDocument })
+  await saveToDids({ method: 'web', did, suffix: 'keys', data: exported })
+  return { did, keyId, didDocument }
+}
+
+describe('did vc issue with ml-dsa', () => {
+  let logs: string[]
+  let errors: string[]
+  let dir: string
+  let originalDidsDir: string | undefined
+
+  beforeEach(async () => {
+    logs = []
+    errors = []
+    mock.method(console, 'log', (...args: unknown[]) =>
+      logs.push(args.join(' '))
+    )
+    mock.method(console, 'error', (...args: unknown[]) =>
+      errors.push(args.join(' '))
+    )
+    dir = await mkdtemp(join(tmpdir(), 'did-cli-sign-mldsa-test-'))
+    originalDidsDir = process.env.DIDS_DIR
+    process.env.DIDS_DIR = dir
+  })
+
+  afterEach(async () => {
+    mock.restoreAll()
+    if (originalDidsDir === undefined) {
+      delete process.env.DIDS_DIR
+    } else {
+      process.env.DIDS_DIR = originalDidsDir
+    }
+    await rm(dir, { recursive: true })
+  })
+
+  /**
+   * Writes the unsigned credential (welcomeCredential without its `proof`, with
+   * the issuer set to the given DID) to a file and returns its path.
+   */
+  async function writeUnsignedCredential(did: string): Promise<string> {
+    const { proof, ...unsigned } = welcomeCredential
+    void proof
+    const credential = { ...unsigned, issuer: did }
+    const file = join(dir, 'unsigned.json')
+    await writeFile(file, JSON.stringify(credential), 'utf8')
+    return file
+  }
+
+  const cryptosuites = [
+    { algorithm: 'ML-DSA-44', cryptosuite: mldsa44Jcs2024 },
+    { algorithm: 'ML-DSA-65', cryptosuite: mldsa65Jcs2024 },
+    { algorithm: 'ML-DSA-87', cryptosuite: mldsa87Jcs2024 }
+  ] as const
+
+  for (const { algorithm, cryptosuite } of cryptosuites) {
+    it(`signs a verifiable ${cryptosuite.name} proof with an ${algorithm} key`, async () => {
+      const { did, keyId, didDocument } = await createSavedMldsaDid({
+        algorithm
+      })
+      const file = await writeUnsignedCredential(did)
+      const code = await runIssue(file, { did })
+      assert.equal(code, 0)
+      const signed = JSON.parse(logs[0]) as { proof: Record<string, string> }
+      assert.equal(signed.proof.type, 'DataIntegrityProof')
+      assert.equal(signed.proof.cryptosuite, cryptosuite.name)
+      assert.equal(signed.proof.verificationMethod, keyId)
+
+      // The verifier resolves the did:web issuer over HTTP.
+      mock.method(
+        globalThis,
+        'fetch',
+        async () =>
+          new Response(JSON.stringify(didDocument), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+      const result = await verifyCredential({
+        credential: signed,
+        suite: new DataIntegrityProof({
+          cryptosuite: cryptosuite.createVerifyCryptosuite()
+        }),
+        documentLoader
+        // The local credential / suite / loader shapes are typed
+        // independently of @interop/vc's option types.
+      } as unknown as Parameters<typeof verifyCredential>[0])
+      assert.equal(result.verified, true, String(result.error))
+    })
+  }
+
+  it('accepts the suite that matches the key', async () => {
+    const { did } = await createSavedMldsaDid({ algorithm: 'ML-DSA-44' })
+    const file = await writeUnsignedCredential(did)
+    const code = await runIssue(file, { did, suite: 'mldsa44-jcs-2024' })
+    assert.equal(code, 0)
+    const signed = JSON.parse(logs[0]) as { proof: Record<string, string> }
+    assert.equal(signed.proof.cryptosuite, 'mldsa44-jcs-2024')
+  })
+
+  it('rejects a suite of another parameter set', async () => {
+    const { did } = await createSavedMldsaDid({ algorithm: 'ML-DSA-44' })
+    const file = await writeUnsignedCredential(did)
+    const code = await runIssue(file, { did, suite: 'mldsa65-jcs-2024' })
+    assert.equal(code, 1)
+    assert.equal(logs.length, 0)
+    assert.ok(errors[0].includes('is not supported for ML-DSA-44 keys'))
+  })
+
+  it('rejects a credential whose @context cannot be loaded', async () => {
+    const { did } = await createSavedMldsaDid({ algorithm: 'ML-DSA-44' })
+    const { proof, ...unsigned } = welcomeCredential
+    void proof
+    const credential = {
+      ...unsigned,
+      '@context': [...unsigned['@context'], 'https://unknown.example/ctx'],
+      issuer: did
+    }
+    const file = join(dir, 'unknown-context.json')
+    await writeFile(file, JSON.stringify(credential), 'utf8')
+    mock.method(
+      globalThis,
+      'fetch',
+      async () => new Response('Not Found', { status: 404 })
+    )
+    const code = await runIssue(file, { did })
+    assert.equal(code, 1)
+    assert.equal(logs.length, 0)
+    assert.ok(errors[0].includes('Credential is not valid JSON-LD'))
+  })
+
+  it('rejects a credential with a term no context defines', async () => {
+    const { did } = await createSavedMldsaDid({ algorithm: 'ML-DSA-44' })
+    const { proof, ...unsigned } = welcomeCredential
+    void proof
+    const credential = { ...unsigned, issuer: did, undefinedTerm: 'value' }
+    const file = join(dir, 'undefined-term.json')
+    await writeFile(file, JSON.stringify(credential), 'utf8')
+    const code = await runIssue(file, { did })
+    assert.equal(code, 1)
+    assert.equal(logs.length, 0)
+    assert.ok(errors[0].includes('Credential is not valid JSON-LD'))
   })
 })
 

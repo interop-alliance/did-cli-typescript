@@ -406,7 +406,8 @@ export function makeVcCommand(): Command {
     .option(
       '--suite <suite>',
       'signature suite (ed25519: eddsa-rdfc-2022 | Ed25519Signature2020; ' +
-        'ecdsa: ecdsa-rdfc-2019); defaults to the signing key type'
+        'ecdsa: ecdsa-rdfc-2019; ml-dsa: mldsa44-jcs-2024 | mldsa65-jcs-2024 | ' +
+        'mldsa87-jcs-2024, matching the key); defaults to the signing key type'
     )
     .option(
       '--save',

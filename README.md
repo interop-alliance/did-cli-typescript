@@ -262,8 +262,8 @@ ML-DSA keys are serialized as Multikey. The secret half is the 32-byte seed, in
 An ML-DSA `publicKeyMultibase` is 1,700 to 3,500 characters long, so give a
 saved key a `--handle` and refer to it by that. The saved file is named after
 the key's short `zQm...` id (a SHA-256 multihash of the public key) instead of
-the full fingerprint. ML-DSA keys are supported by the `key` commands only. They
-cannot be used with `did create` or `vc issue` yet.
+the full fingerprint. `did create` and `did add-key` cannot generate ML-DSA keys
+yet. `vc issue` signs with an ML-DSA key that a stored DID already holds.
 
 `--with-seed` and `SECRET_KEY_SEED` are supported. The key seed is derived per
 parameter set (see [Seed behavior](#seed-behavior)).
@@ -1331,6 +1331,22 @@ Only the P-256 and P-384 curves can issue credentials -- the `ecdsa-rdfc-2019`
 cryptosuite does not support P-521 (key creation warns about this). A suite that
 does not match the key type (e.g. `--suite eddsa-rdfc-2022` for an ECDSA key) is
 rejected. ECDSA credentials round-trip through `vc verify` (below).
+
+A stored DID whose `assertionMethod` key is an ML-DSA key signs with the
+cryptosuite of the key's parameter set. No `--suite` flag is needed, and a
+suite of another parameter set is rejected:
+
+| Key         | Cryptosuite        |
+| ----------- | ------------------ |
+| `ML-DSA-44` | `mldsa44-jcs-2024` |
+| `ML-DSA-65` | `mldsa65-jcs-2024` |
+| `ML-DSA-87` | `mldsa87-jcs-2024` |
+
+These suites canonicalize with JCS, so the credential is signed as plain JSON.
+`vc issue` checks the credential as JSON-LD before signing. A `@context` that
+cannot be loaded, or a term that no context defines, is rejected. `did create`
+and `did add-key` do not generate ML-DSA keys yet, and `vc verify` does not
+verify these proofs yet.
 
 A saved `did:peer` DID (see `did create peer --save`) issues the same way. Pass
 `--did` as the long form, the short form (`did:peer:4zQm...`), or a handle. The

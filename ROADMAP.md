@@ -275,6 +275,45 @@ as the client's own `ValidationError`. Decide whether the command should wrap
 it as it wraps the Space-root failure. The dependency is on `^0.109.0` today, so
 the bump also takes 0.110.0 and 0.111.0.
 
+## ML-DSA
+
+### CLI-33: Create DIDs with ML-DSA keys
+
+- status: draft
+- priority: medium
+- labels: did, ml-dsa, deps
+
+discovered-from: ML-DSA support in `vc issue`. `vc issue` signs with an ML-DSA
+key that a stored DID holds, but no command puts one there. `did create` and
+`did add-key` accept `ed25519`, `ecdsa` and `x25519` only.
+
+Blocked until `@interop/did-method-key` publishes its ML-DSA did:key support
+(the `MldsaKeyPairClass` registration and the `<did>#vm` verification method
+id). The installed 7.5.2 rejects that key pair class, and the shared document
+loader cannot resolve an ML-DSA did:key until it picks up the same release.
+
+Open questions for promotion to `todo`. An ML-DSA did:key is thousands of
+characters long, so the stored DID file needs a short name, as saved ML-DSA
+keys have. `did add-key` on a did:web needs a fragment shorter than the
+fingerprint.
+
+### CLI-34: Verify ML-DSA proofs in `vc verify`
+
+- status: todo
+- priority: medium
+- labels: vc, ml-dsa
+- acceptance:
+  - [ ] `vc verify` reports `signature: true` for a credential that `vc issue`
+        signed with an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key
+  - [ ] A tampered ML-DSA credential fails the signature check
+  - [ ] README no longer says `vc verify` cannot verify these proofs
+
+discovered-from: ML-DSA support in `vc issue`. `vc verify` runs the suite
+pipeline of `@interop/verifier-core`, which has no `mldsa*-jcs-2024` verify
+suite. The verify cryptosuites come from `@interop/mldsa-signature`
+(`createVerifyCryptosuite()`). Decide whether they are registered in
+`@interop/verifier-core` itself or passed in from `src/vc/verify.ts`.
+
 ## Someday / Maybe
 
 Items with no current trigger; parked here so the active sections stay
