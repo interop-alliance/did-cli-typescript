@@ -24,14 +24,14 @@ importers:
         specifier: ^4.3.0
         version: 4.3.0(@interop/data-integrity-core@8.15.0)
       '@interop/did-method-key':
-        specifier: ^7.5.2
-        version: 7.5.2
+        specifier: ^7.6.0
+        version: 7.6.0
       '@interop/did-method-peer':
         specifier: ^0.1.1
         version: 0.1.1
       '@interop/did-method-webvh':
-        specifier: ^5.22.1
-        version: 5.22.1(@interop/data-integrity-core@8.15.0)
+        specifier: link:../did-method-webvh
+        version: link:../did-method-webvh
       '@interop/did-web-resolver':
         specifier: ^6.5.1
         version: 6.5.1
@@ -489,8 +489,8 @@ packages:
     peerDependencies:
       '@interop/data-integrity-core': ^8.11.0
 
-  '@interop/did-method-key@7.5.2':
-    resolution: {integrity: sha512-jCRRkwEd+sROnBrhCaYKEr26jW4ivly3lyf0MA8uF7ditMeECsgDblArBZl9MLYL1lT7qPYo5iaJeYRW69nrjA==}
+  '@interop/did-method-key@7.6.0':
+    resolution: {integrity: sha512-tlaNlarh8blDnAzvPpnh9cFBbraVP2u6Tylh7A2YE3Lyb/DTJwN+Ve5vbt6VBFOwSMughr2DDWw33aOKVsl/cA==}
     engines: {node: '>=24.0'}
 
   '@interop/did-method-peer@0.1.1':
@@ -2230,7 +2230,7 @@ snapshots:
       '@interop/data-integrity-core': 8.15.0
       '@interop/lru-memoize': 4.0.3
 
-  '@interop/did-method-key@7.5.2':
+  '@interop/did-method-key@7.6.0':
     dependencies:
       '@interop/data-integrity-core': 8.15.0
       '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
@@ -2437,7 +2437,7 @@ snapshots:
       '@digitalcredentials/open-badges-context': 3.0.0
       '@interop/data-integrity-core': 8.15.0
       '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
-      '@interop/did-method-key': 7.5.2
+      '@interop/did-method-key': 7.6.0
       '@interop/did-web-resolver': 6.5.1
       '@interop/ecdsa-multikey': 2.4.2
       '@interop/ed25519-verification-key': 8.3.0
@@ -2479,7 +2479,7 @@ snapshots:
       '@interop/data-integrity-core': 8.15.0
       '@interop/data-integrity-proof': 3.6.0
       '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
-      '@interop/did-method-key': 7.5.2
+      '@interop/did-method-key': 7.6.0
       '@interop/did-method-webvh': 5.22.1(@interop/data-integrity-core@8.15.0)
       '@interop/did-web-resolver': 6.5.1
       '@interop/ecdsa-multikey': 2.4.2

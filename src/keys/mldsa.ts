@@ -8,12 +8,13 @@
  */
 import {
   ALGORITHM,
+  generate,
   isSupportedAlgorithm,
   MULTICODEC_MLDSA44_PUBLIC_KEY_HEADER,
   MULTICODEC_MLDSA65_PUBLIC_KEY_HEADER,
   MULTICODEC_MLDSA87_PUBLIC_KEY_HEADER
 } from '@interop/mldsa-multikey'
-import type { MldsaAlgorithm } from '@interop/mldsa-multikey'
+import type { MldsaAlgorithm, MldsaKeyPair } from '@interop/mldsa-multikey'
 import { base64urlnopad } from '@scure/base'
 import { deriveLabeledBytes } from './seed.js'
 
@@ -24,9 +25,15 @@ export const SUPPORTED_MLDSA_TYPES = Object.values(ALGORITHM)
   .join(', ')
 
 const MLDSA_PUBLIC_KEY_HEADERS = [
-  MULTICODEC_MLDSA44_PUBLIC_KEY_HEADER,
-  MULTICODEC_MLDSA65_PUBLIC_KEY_HEADER,
-  MULTICODEC_MLDSA87_PUBLIC_KEY_HEADER
+  {
+    algorithm: ALGORITHM.MLDSA44,
+    header: MULTICODEC_MLDSA44_PUBLIC_KEY_HEADER
+  },
+  {
+    algorithm: ALGORITHM.MLDSA65,
+    header: MULTICODEC_MLDSA65_PUBLIC_KEY_HEADER
+  },
+  { algorithm: ALGORITHM.MLDSA87, header: MULTICODEC_MLDSA87_PUBLIC_KEY_HEADER }
 ]
 
 /**
@@ -47,10 +54,33 @@ export function normalizeMldsaAlgorithm({
 }
 
 /**
- * Detects whether an exported key is an ML-DSA Multikey from its
- * `publicKeyMultibase` header. ML-DSA keys export with `type: "Multikey"` like
+ * The ML-DSA parameter set of a Multikey `publicKeyMultibase`, or `undefined`
+ * for a key of another type. ML-DSA keys export with `type: "Multikey"` like
  * ed25519 and ecdsa keys, as a base64url multibase string (`u` prefix) whose
  * first two decoded bytes are the multicodec header of the parameter set.
+ *
+ * @param options {object}
+ * @param [options.publicKeyMultibase] {string}   the key's public multibase
+ * @returns {MldsaAlgorithm | undefined}
+ */
+export function mldsaAlgorithmOf({
+  publicKeyMultibase
+}: {
+  publicKeyMultibase?: string
+}): MldsaAlgorithm | undefined {
+  // Four base64url characters decode to three bytes, enough for the header.
+  if (!publicKeyMultibase || !/^u[A-Za-z0-9_-]{4}/.test(publicKeyMultibase)) {
+    return undefined
+  }
+  const prefix = base64urlnopad.decode(publicKeyMultibase.slice(1, 5))
+  return MLDSA_PUBLIC_KEY_HEADERS.find(
+    ({ header }) => header[0] === prefix[0] && header[1] === prefix[1]
+  )?.algorithm
+}
+
+/**
+ * Detects whether an exported key is an ML-DSA Multikey from its
+ * `publicKeyMultibase` header (see `mldsaAlgorithmOf`).
  *
  * @param options {object}
  * @param [options.publicKeyMultibase] {string}   the key's public multibase
@@ -61,14 +91,7 @@ export function isMldsaPublicKeyMultibase({
 }: {
   publicKeyMultibase?: string
 }): boolean {
-  // Four base64url characters decode to three bytes, enough for the header.
-  if (!publicKeyMultibase || !/^u[A-Za-z0-9_-]{4}/.test(publicKeyMultibase)) {
-    return false
-  }
-  const prefix = base64urlnopad.decode(publicKeyMultibase.slice(1, 5))
-  return MLDSA_PUBLIC_KEY_HEADERS.some(
-    header => header[0] === prefix[0] && header[1] === prefix[1]
-  )
+  return mldsaAlgorithmOf({ publicKeyMultibase }) !== undefined
 }
 
 /**
@@ -94,5 +117,29 @@ export function deriveMldsaSeed({
   return deriveLabeledBytes({
     seedBytes,
     label: `${algorithm.toLowerCase()}-key-derivation`
+  })
+}
+
+/**
+ * Generate an ML-DSA key pair. With a secret key seed the key is the one
+ * derived from it for the parameter set (see `deriveMldsaSeed`), so every
+ * command derives the same key from the same seed. Without one the key is
+ * random.
+ *
+ * @param options {object}
+ * @param options.algorithm {MldsaAlgorithm}   the ML-DSA parameter set
+ * @param [options.seedBytes] {Uint8Array}   the decoded secret key seed
+ * @returns {Promise<MldsaKeyPair>}
+ */
+export async function generateMldsaKey({
+  algorithm,
+  seedBytes
+}: {
+  algorithm: MldsaAlgorithm
+  seedBytes?: Uint8Array
+}): Promise<MldsaKeyPair> {
+  return generate({
+    algorithm,
+    seed: seedBytes && deriveMldsaSeed({ seedBytes, algorithm })
   })
 }

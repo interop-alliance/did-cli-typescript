@@ -11,11 +11,12 @@
 import { Command } from 'commander'
 import { type ServiceEndpoint } from '@interop/did-method-webvh'
 import { SUPPORTED_ECDSA_CURVES } from '../keys/ecdsa.js'
+import { SUPPORTED_UPDATE_KEY_TYPES } from '../keys/webvh-update.js'
 import { runAndExit } from './was/shared.js'
 import {
   DEFAULT_VERIFICATION_PURPOSES,
-  runAddKey,
-  runCreate
+  runCreate,
+  SUPPORTED_VERIFICATION_KEY_TYPES
 } from './did/create.js'
 import {
   addServiceEntry,
@@ -25,6 +26,7 @@ import {
   normalizeServiceId,
   removeServiceEntry
 } from './did/service.js'
+import { runAddKeyForRef } from './did/add-key.js'
 import { runGet, runList, runMeta, runRemove, runShow } from './did/manage.js'
 import { runRotateKeys } from './did/webvh-update.js'
 import { runReplaceKey } from './did/replace-key.js'
@@ -36,6 +38,10 @@ const OFFLINE_HELP =
   'skip the fast-forward check against the served did:webvh log (a ' +
   'did:vh DID has no served location, so the check never runs for it)'
 
+const VM_ID_HELP =
+  'the verification method to act on, by id or fragment (needed when the ' +
+  'document lists several)'
+
 export function makeDidCommand(): Command {
   const did = new Command('did').description('Manage DIDs')
 
@@ -46,7 +52,9 @@ export function makeDidCommand(): Command {
     )
     .option(
       '-t, --type <type>',
-      'key type (supported: ed25519, ecdsa)',
+      `key type (supported: ${SUPPORTED_VERIFICATION_KEY_TYPES}); ` +
+        'did:webvh and did:vh take ed25519 and the ML-DSA types, for the ' +
+        'document key; did:peer takes ed25519 and ecdsa',
       'ed25519'
     )
     .option(
@@ -95,7 +103,7 @@ export function makeDidCommand(): Command {
     )
     .option(
       '--verification-key <publicKeyMultibase>',
-      'use this Ed25519 Multikey public key (z6Mk...) as the did:webvh / ' +
+      'use this Ed25519 (z6Mk...) or ML-DSA Multikey public key as the did:webvh / ' +
         'did:vh ' +
         'document verification method instead of generating one (no secret ' +
         'is stored for it)'
@@ -111,6 +119,12 @@ export function makeDidCommand(): Command {
       'did:webvh / did:vh verification method id fragment: short or ' +
         'multibase ' +
         '(default: the library default)'
+    )
+    .option(
+      '--update-key-type <type>',
+      'did:webvh update key type, for the keys that sign log entries ' +
+        `(supported: ${SUPPORTED_UPDATE_KEY_TYPES}; default: ed25519); ` +
+        'did:vh takes ed25519 only'
     )
     .option(
       '--key-agreement',
@@ -148,6 +162,7 @@ export function makeDidCommand(): Command {
           verificationKey?: string
           purpose?: string[]
           vmIdFragment?: string
+          updateKeyType?: string
           keyAgreement?: boolean
           withSeed?: boolean
           save?: boolean
@@ -160,12 +175,16 @@ export function makeDidCommand(): Command {
   did
     .command('add-key <did>')
     .description(
-      'Add a verification key to an existing (locally stored) did:web'
+      'Add a verification key to a locally stored did:web, did:webvh or ' +
+        'did:vh DID. The DID may be given as a metadata handle. For ' +
+        'did:webvh and did:vh this appends a log entry; if pre-rotation is ' +
+        'armed the update key is advanced as part of the change.'
     )
     .option(
       '-t, --type <type>',
-      'key type (supported: ed25519, ecdsa, x25519); x25519 keys are wired ' +
-        'into keyAgreement only',
+      `key type (supported: ${SUPPORTED_VERIFICATION_KEY_TYPES}, x25519); ` +
+        'x25519 keys are wired into keyAgreement only; did:webvh and ' +
+        'did:vh take ed25519 and the ML-DSA types',
       'ed25519'
     )
     .option(
@@ -182,16 +201,26 @@ export function makeDidCommand(): Command {
       '--with-seed',
       'include the new secret key seed in output (generated if SECRET_KEY_SEED is not set)'
     )
+    .option(
+      '--keep-old-key',
+      'did:webvh / did:vh pre-rotation only: retain the retired update key ' +
+        'secret in the sidecar (default: drop it)'
+    )
+    .option('-y, --yes', 'skip the did:webvh / did:vh confirmation prompt')
+    .option('--offline', OFFLINE_HELP)
     .action(
       (
-        did: string,
+        didRef: string,
         options: {
           type: string
           curve: string
           purpose?: string[]
           withSeed?: boolean
+          keepOldKey?: boolean
+          yes?: boolean
+          offline?: boolean
         }
-      ) => runAndExit(runAddKey({ did, ...options }))
+      ) => runAndExit(runAddKeyForRef({ didRef, ...options }))
     )
 
   did
@@ -429,6 +458,13 @@ export function makeDidCommand(): Command {
       'do not stage a next key; pre-rotation turns off after this rotation'
     )
     .option(
+      '--update-key-type <type>',
+      'key type of the update key this rotation generates (supported: ' +
+        `${SUPPORTED_UPDATE_KEY_TYPES}; default: the type of the key it ` +
+        'follows); an ML-DSA type raises a did:webvh 1.0 log to 1.1, and ' +
+        'did:vh takes ed25519 only'
+    )
+    .option(
       '--keep-old-key',
       'retain the retired update key secret in the sidecar (default: drop it)'
     )
@@ -446,6 +482,7 @@ export function makeDidCommand(): Command {
           updateKey?: string[]
           enablePrerotation?: boolean
           stopPrerotation?: boolean
+          updateKeyType?: string
           keepOldKey?: boolean
           withSeed?: boolean
           yes?: boolean
@@ -457,9 +494,9 @@ export function makeDidCommand(): Command {
   webvh
     .command('replace-key <did>')
     .description(
-      'Replace the document verification method of a locally stored ' +
-        'did:webvh or did:vh DID with an external Ed25519 public key. Appends ' +
-        'a log ' +
+      'Replace a document verification method of a locally stored ' +
+        'did:webvh or did:vh DID with an external Ed25519 or ML-DSA public ' +
+        'key. Appends a log ' +
         'entry that lists the new key in place of the old one (the old ' +
         'method is dropped) under the same verification relationships; if ' +
         'pre-rotation is armed the update key is advanced as part of the ' +
@@ -467,9 +504,10 @@ export function makeDidCommand(): Command {
     )
     .requiredOption(
       '--verification-key <publicKeyMultibase>',
-      'the new Ed25519 Multikey public key (z6Mk...); no secret is stored ' +
-        'for it'
+      'the new Ed25519 (z6Mk...) or ML-DSA Multikey public key; no secret ' +
+        'is stored for it'
     )
+    .option('--vm-id <id>', VM_ID_HELP)
     .option(
       '--purpose <purpose...>',
       'verification relationship(s) to wire the new key into (default: ' +
@@ -487,6 +525,7 @@ export function makeDidCommand(): Command {
         didRef: string,
         options: {
           verificationKey: string
+          vmId?: string
           purpose?: string[]
           keepOldKey?: boolean
           yes?: boolean
@@ -498,7 +537,7 @@ export function makeDidCommand(): Command {
   webvh
     .command('set-purpose <did>')
     .description(
-      'Change the verification relationships of the document verification ' +
+      'Change the verification relationships of a document verification ' +
         'method of a locally stored did:webvh or did:vh DID, keeping the key ' +
         'and its ' +
         'method id. Appends a log entry that lists the key under exactly ' +
@@ -511,6 +550,7 @@ export function makeDidCommand(): Command {
       'the full set of verification relationship(s) to list the key under ' +
         `(supported: ${DEFAULT_VERIFICATION_PURPOSES.join(', ')})`
     )
+    .option('--vm-id <id>', VM_ID_HELP)
     .option(
       '--keep-old-key',
       'pre-rotation only: retain the retired update key secret in the ' +
@@ -522,6 +562,7 @@ export function makeDidCommand(): Command {
       (
         didRef: string,
         options: {
+          vmId?: string
           purpose: string[]
           keepOldKey?: boolean
           yes?: boolean

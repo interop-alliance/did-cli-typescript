@@ -586,3 +586,58 @@ local driver shrinks to the stored-log lookup.
 Resolved: `@interop/did-method-webvh` exports `createDidVhDriver` from its
 `/vh/driver` subpath. `src/documentLoader.ts` registers it with a `loadLog`
 callback that reads the stored log, and `src/didVhDriver.ts` is removed.
+
+### CLI-33: Create DIDs with ML-DSA keys
+
+- status: done
+- done: 2026-12-14
+- priority: medium
+- labels: did, ml-dsa, deps
+- acceptance:
+  - [x] `did create key --type ml-dsa-44|ml-dsa-65|ml-dsa-87` creates a did:key
+        with the verification method id `<did>#vm`
+  - [x] `--with-seed` derives the same key as `key create` for that type
+  - [x] `--save` files the DID under `did:key:<short zQm... key id>`, and the
+        stored document keeps the full DID as its `id`
+  - [x] `did create web` and `did add-key` accept the ML-DSA types and use the
+        short `zQm...` key id as the verification method id fragment
+  - [x] The shared document loader resolves an ML-DSA did:key
+  - [x] `vc issue` signs with a DID created this way
+  - [x] `@interop/did-method-key` is consumed from the npm registry (replace
+        the temporary `link:` reference once 7.6.0 is published)
+
+discovered-from: ML-DSA support in `vc issue`. `vc issue` signs with an ML-DSA
+key that a stored DID holds, but no command puts one there. `did create` and
+`did add-key` accept `ed25519`, `ecdsa` and `x25519` only.
+
+Needs the ML-DSA did:key support of `@interop/did-method-key` 7.6.0 (the
+`MldsaKeyPairClass` registration and the `<did>#vm` verification method id).
+`package.json` depends on that release from the npm registry.
+
+Decided. An ML-DSA did:key is thousands of characters long, so its stored
+files are named `did:key:<short zQm... key id>`, the id saved ML-DSA keys
+already use. On a did:web the verification method id fragment is the same
+short key id. did:peer, did:webvh and did:vh do not take ML-DSA keys.
+
+### CLI-35: ML-DSA keys in did:webvh and did:vh documents
+
+- status: done
+- done: 2026-12-14
+- priority: medium
+- labels: did, ml-dsa, webvh, vh
+- acceptance:
+  - [x] `did create webvh|vh --type ml-dsa-44|ml-dsa-65|ml-dsa-87` generates an
+        ML-DSA document key; the update keys stay Ed25519
+  - [x] `--verification-key` and `did webvh replace-key` accept an external
+        ML-DSA public key
+  - [x] `did add-key` appends an Ed25519 or ML-DSA key to a stored did:webvh or
+        did:vh
+  - [x] `webvh replace-key` and `webvh set-purpose` work on a document with
+        several verification methods, selected with `--vm-id`
+  - [x] `vc issue` signs with an ML-DSA document key of a did:vh
+
+discovered-from: CLI-33. Decided: the verification method id fragment of an
+ML-DSA key is the short `zQm...` key id, as on a did:web, passed to the library
+as an explicit id. `--vm-id-fragment` is rejected for an ML-DSA key. ML-DSA
+update keys and log entry proofs need did:webvh 1.1 and are not part of this
+item.

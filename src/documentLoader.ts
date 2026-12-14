@@ -7,7 +7,8 @@
  * `@interop/security-document-loader`, never a hand-rolled loader. The loader's
  * default resolver only knows did:key and did:web, so the did:webvh, did:vh and
  * did:peer drivers are registered onto a copy of the defaults -- keeping those
- * dependencies out of the shared loader package itself. A bare DID resolves to
+ * dependencies out of the shared loader package itself. The did:key driver is
+ * registered again here with the ML-DSA key types added. A bare DID resolves to
  * its DID document; a `did#fragment` URL is dereferenced straight to its
  * verification-method node. Works for did:key and did:peer (offline), did:web,
  * and did:webvh (both fetched). A did:vh DID resolves from its locally stored
@@ -16,8 +17,11 @@
  */
 import {
   createDefaultDidResolver,
+  registerDefaultDidKeyHeaders,
   securityLoader
 } from '@interop/security-document-loader'
+import { driver as didKeyDriver } from '@interop/did-method-key'
+import { MldsaKeyPairClass } from '@interop/mldsa-multikey'
 import { createDidWebvhDriver } from '@interop/did-method-webvh/driver'
 import { createDidVhDriver } from '@interop/did-method-webvh/vh/driver'
 import * as didPeer from '@interop/did-method-peer'
@@ -49,6 +53,12 @@ const storedLongForms: didPeer.LongFormStore = {
 // The shared DID resolver underlying `documentLoader`. Kept module-private: its
 // `@interop/did-io` type is not portably nameable across an export boundary.
 const didResolver = createDefaultDidResolver()
+// The default did:key driver resolves Ed25519 and ECDSA keys. This one takes
+// its place and resolves ML-DSA keys as well.
+const didKey = didKeyDriver()
+registerDefaultDidKeyHeaders(didKey)
+didKey.use({ keyPairClass: MldsaKeyPairClass })
+didResolver.use(didKey)
 // `CachedResolver.use` types its argument as the full generation-capable
 // `DidMethodDriver`, but only reads `.method` (and later calls `.get`) for
 // resolution; the webvh driver implements just that resolution subset.

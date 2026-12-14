@@ -10,6 +10,8 @@ import {
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isLongForm, longToShort } from '@interop/did-method-peer/codec'
+import { publicKeyMultibaseToKeyId } from '@interop/mldsa-multikey'
+import { isMldsaPublicKeyMultibase } from './keys/mldsa.js'
 
 /**
  * Mode for every file this module writes: readable and writable by the owner
@@ -361,19 +363,54 @@ export function methodOf(did: string): string {
   return did.split(':')[1]
 }
 
+const DID_KEY_PREFIX = 'did:key:'
+
 /**
- * The file name stem a DID's stored artifacts use. For every method this is
- * the DID itself. A did:peer numalgo 4 long form carries its whole document
- * and runs to several hundred characters, past the 255-byte file name limit,
- * so a did:peer DID is stored under its short form (`did:peer:4zQm...`, the
- * hash alone). Either form maps to the same files; the stored document keeps
- * the long form as its `id`.
+ * The file name stem a DID's stored artifacts use. For most DIDs this is the
+ * DID itself. Two kinds of DID run past the 255-byte file name limit and are
+ * stored under a short form instead. A did:peer numalgo 4 long form carries
+ * its whole document, so it is stored under its short form
+ * (`did:peer:4zQm...`, the hash alone). An ML-DSA did:key carries a public key
+ * of several kilobytes, so it is stored under `did:key:<short zQm... key id>`,
+ * the id a saved ML-DSA key uses. Either form maps to the same files; the
+ * stored document keeps the full DID as its `id`.
  *
  * @param did {string}
  * @returns {string}
  */
 export function didStorageId(did: string): string {
-  return isLongForm(did) ? longToShort({ did }) : did
+  if (isLongForm(did)) {
+    return longToShort({ did })
+  }
+  if (did.startsWith(DID_KEY_PREFIX)) {
+    const publicKeyMultibase = did.slice(DID_KEY_PREFIX.length)
+    if (isMldsaPublicKeyMultibase({ publicKeyMultibase })) {
+      const keyId = publicKeyMultibaseToKeyId({ publicKeyMultibase })
+      return `${DID_KEY_PREFIX}${keyId}`
+    }
+  }
+  return did
+}
+
+/**
+ * Whether a stored file name stem is a short form (see `didStorageId`), in
+ * which case the DID is the `id` of the stored document and not the stem.
+ *
+ * @param options {object}
+ * @param options.method {string}   The method subdirectory the file is in.
+ * @param options.storageId {string}
+ * @returns {boolean}
+ */
+function isShortStorageId({
+  method,
+  storageId
+}: {
+  method: string
+  storageId: string
+}): boolean {
+  // A short ML-DSA key id is a SHA-256 multihash (`zQm...`). No did:key
+  // multikey header encodes to that prefix.
+  return method === 'peer' || storageId.startsWith(`${DID_KEY_PREFIX}zQm`)
 }
 
 /**
@@ -396,9 +433,9 @@ function didFilePath({ did, suffix }: { did: string; suffix: string }): string {
  * Each saved DID is stored as `<did>.json` (the DID document) alongside a
  * `<did>.keys.json` key file and an optional `<did>.meta.json` metadata
  * sidecar; only the first is reported, and the DID is its file name without
- * the `.json` extension. A did:peer DID is filed under its short form (see
- * `didStorageId`), so its document is read to report the long form `id` that
- * every other command uses. Returns an empty array if no DIDs have been saved
+ * the `.json` extension. A did:peer DID and an ML-DSA did:key are filed under
+ * a short form (see `didStorageId`), so the document is read to report the
+ * full `id` that every other command uses. Returns an empty array if no DIDs have been saved
  * yet.
  *
  * @returns {Promise<string[]>}
@@ -430,7 +467,7 @@ export async function listDids(): Promise<string[]> {
         continue
       }
       const storageId = fileName.slice(0, -'.json'.length)
-      if (methodEntry.name === 'peer') {
+      if (isShortStorageId({ method: methodEntry.name, storageId })) {
         const { id } = await loadDidDocument<{ id: string }>(storageId)
         dids.push(id)
       } else {
@@ -635,12 +672,16 @@ export async function loadDidLogIfExists(
 /**
  * A did:webvh update (authorization) key pair. Update keys authorize new log
  * entries and are deliberately kept separate from the document's
- * verification-method keys (`<did>.keys.json`). `secretKeyMultibase` is absent
- * only for an externally-held key supplied by public value alone.
+ * verification-method keys (`<did>.keys.json`). An Ed25519 key carries its
+ * secret as `secretKeyMultibase` and an ML-DSA key as `secretSeedMultibase`.
+ * Both are absent only for an externally-held key supplied by public value
+ * alone.
  */
 export interface WebvhUpdateKey {
   publicKeyMultibase: string
   secretKeyMultibase?: string
+  /** The secret of an ML-DSA update key, in place of `secretKeyMultibase`. */
+  secretSeedMultibase?: string
 }
 
 /**

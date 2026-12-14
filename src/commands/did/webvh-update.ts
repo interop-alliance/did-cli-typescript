@@ -16,12 +16,12 @@ import {
   createDID,
   deriveNextKeyHash,
   getFileUrl,
+  METHOD_PROTOCOL_V1_1,
   resolveDIDFromLog,
   updateDID,
   type DIDLog
 } from '@interop/did-method-webvh'
 import * as didVh from '@interop/did-method-webvh/vh'
-import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import {
   loadDidLogIfExists,
   loadDidUpdateKeys,
@@ -36,10 +36,25 @@ import { resolveDidRef } from '../../meta.js'
 import { deriveSeed } from '../../keys/seed.js'
 import { makeWebvhSigner } from '../../keys/webvh-signer.js'
 import {
+  isMldsaPublicKeyMultibase,
+  SUPPORTED_MLDSA_TYPES
+} from '../../keys/mldsa.js'
+import {
   exportUpdateKey,
   generateStagedKey,
-  loadUpdateKey
+  generateUpdateKey,
+  loadUpdateKey,
+  parseUpdateKeyType,
+  updateKeySecret,
+  updateKeyTypeOf,
+  type UpdateKeyPair,
+  type UpdateKeyType
 } from '../../keys/webvh-update.js'
+
+// did:vh permits Ed25519 update keys only.
+export const DID_VH_UPDATE_KEY_TYPE_ERROR =
+  'did:vh only supports --update-key-type ed25519; ML-DSA update keys need ' +
+  'did:webvh.'
 
 /**
  * The library entry points for each log-backed DID method. did:vh shares the
@@ -47,12 +62,20 @@ import {
  * and resolved through the library's did:vh entry points. `hasLocation` says
  * whether the DID names the address its log is served from. Only such a DID
  * takes the location options at creation and has a served log for the
- * fast-forward check to fetch.
+ * fast-forward check to fetch. `mldsaUpdateKeys` says whether the method
+ * permits ML-DSA update keys.
  */
 const LOG_METHODS = {
-  webvh: { hasLocation: true, createDID, updateDID, resolveDIDFromLog },
+  webvh: {
+    hasLocation: true,
+    mldsaUpdateKeys: true,
+    createDID,
+    updateDID,
+    resolveDIDFromLog
+  },
   vh: {
     hasLocation: false,
+    mldsaUpdateKeys: false,
     createDID: didVh.createDID,
     updateDID: didVh.updateDID,
     resolveDIDFromLog: didVh.resolveDIDFromLog
@@ -78,7 +101,7 @@ export function isLogBackedDid(did: string): boolean {
  *
  * @param method {string} the DID method name (`webvh` or `vh`), e.g. from
  *   `methodOf(did)`.
- * @returns the `{ hasLocation, createDID, updateDID, resolveDIDFromLog }` set.
+ * @returns the method's `LOG_METHODS` entry.
  */
 export function logMethodFor(
   method: string
@@ -404,7 +427,7 @@ export async function revealStagedSigner({
   targetDid: string
   action: string
 }): Promise<{
-  signerKeyPair: Ed25519VerificationKey
+  signerKeyPair: UpdateKeyPair
   newActive: WebvhUpdateKey
   retiredActive?: WebvhUpdateKey
 }> {
@@ -412,17 +435,16 @@ export async function revealStagedSigner({
     stored?.staged &&
     meta.nextKeyHashes.includes(stored.staged.nextKeyHash)
   ) {
+    const { nextKeyHash: _nextKeyHash, ...newActive } = stored.staged
     return {
       signerKeyPair: await loadUpdateKey(stored.staged),
-      newActive: {
-        publicKeyMultibase: stored.staged.publicKeyMultibase,
-        secretKeyMultibase: stored.staged.secretKeyMultibase
-      },
+      newActive,
       retiredActive: stored.active
     }
   }
   if (
-    stored?.active.secretKeyMultibase &&
+    stored &&
+    updateKeySecret(stored.active) &&
     meta.nextKeyHashes.includes(
       await deriveNextKeyHash(stored.active.publicKeyMultibase)
     )
@@ -474,7 +496,7 @@ export async function loadActiveSigner({
   targetDid: string
   action: string
 }): Promise<{
-  signerKeyPair: Ed25519VerificationKey
+  signerKeyPair: UpdateKeyPair
   activeRecord: WebvhUpdateKey
 }> {
   const candidates: (WebvhUpdateKey | undefined)[] = [
@@ -484,7 +506,8 @@ export async function loadActiveSigner({
   ]
   const activeRecord = candidates.find(
     (record): record is WebvhUpdateKey =>
-      Boolean(record?.secretKeyMultibase) &&
+      record !== undefined &&
+      Boolean(updateKeySecret(record)) &&
       meta.updateKeys.includes(record!.publicKeyMultibase)
   )
   if (!activeRecord) {
@@ -499,10 +522,10 @@ export async function loadActiveSigner({
 /**
  * Build the entry signer for a did:webvh update from an update key pair.
  *
- * @param keyPair {Ed25519VerificationKey}
+ * @param keyPair {UpdateKeyPair}
  * @returns the signer to pass to `updateDID`.
  */
-export function makeWebvhEntrySigner(keyPair: Ed25519VerificationKey) {
+export function makeWebvhEntrySigner(keyPair: UpdateKeyPair) {
   return makeWebvhSigner({ keyPair })
 }
 
@@ -630,7 +653,7 @@ export async function persistUpdateKeysSidecar({
   const retiredList = stored?.retired ? [...stored.retired] : []
   // retiredActive is undefined on the stage-only path, so this also skips that
   // case without a separate guard.
-  if (keepOldKey && retiredActive?.secretKeyMultibase) {
+  if (keepOldKey && retiredActive && updateKeySecret(retiredActive)) {
     retiredList.push(retiredActive)
   }
   if (retiredList.length > 0) {
@@ -655,12 +678,21 @@ export async function persistUpdateKeysSidecar({
  *   `update services`).
  * @param options.confirmMessage {string} the confirmation prompt.
  * @param options.failurePrefix {string} prefix of the append error message.
- * @param options.buildUpdate {(doc, did) => object} derives the overlay
+ * @param options.buildUpdate {(doc, did, meta) => object} derives the overlay
  *   directives for `updateDID` from the current resolved document; throws
- *   with a user-facing message to refuse the update.
+ *   with a user-facing message to refuse the update. `meta` is the metadata
+ *   resolved from the log, e.g. its current `updateKeys`.
+ * @param [options.beforeAppend] {() => Promise<void>} runs after the
+ *   confirmation and before the entry is signed and appended (e.g. to save a
+ *   new key's secret first); a failure here stops the update with the log
+ *   untouched.
+ * @param [options.onAppendFailed] {() => Promise<void>} undoes `beforeAppend`
+ *   when the entry could not be appended.
  * @param [options.onPersisted] {(result) => Promise<void>} runs after the
  *   log and document are saved (e.g. to update the keys file); a failure
  *   here is reported as a warning and does not change the exit code.
+ * @param [options.secretKeySeed] {string} a secret key seed to print with
+ *   the result, between the DID id and the document.
  * @param [options.yes] {boolean} skip the confirmation prompt.
  * @param [options.keepOldKey] {boolean} retain the retired update key secret
  *   (pre-rotation path only; default is to drop it).
@@ -674,7 +706,10 @@ export async function runWebvhDocumentUpdate({
   confirmMessage,
   failurePrefix,
   buildUpdate,
+  beforeAppend,
+  onAppendFailed,
   onPersisted,
+  secretKeySeed,
   yes,
   keepOldKey,
   offline
@@ -685,12 +720,16 @@ export async function runWebvhDocumentUpdate({
   failurePrefix: string
   buildUpdate: (
     doc: Awaited<ReturnType<typeof resolveDIDFromLog>>['doc'],
-    did: string
+    did: string,
+    meta: Awaited<ReturnType<typeof resolveDIDFromLog>>['meta']
   ) => Omit<
     Parameters<typeof updateDID>[0],
     'log' | 'signer' | 'priorMeta' | 'updateKeys' | 'nextKeyHashes'
   >
+  beforeAppend?: () => Promise<void>
+  onAppendFailed?: () => Promise<void>
   onPersisted?: (result: Awaited<ReturnType<typeof updateDID>>) => Promise<void>
+  secretKeySeed?: string
   yes?: boolean
   keepOldKey?: boolean
   offline?: boolean
@@ -712,7 +751,7 @@ export async function runWebvhDocumentUpdate({
   // Compute the overlay directives from the current resolved document.
   let update: ReturnType<typeof buildUpdate>
   try {
-    update = buildUpdate(doc, targetDid)
+    update = buildUpdate(doc, targetDid, meta)
   } catch (err) {
     console.error((err as Error).message)
     return 1
@@ -730,7 +769,7 @@ export async function runWebvhDocumentUpdate({
   // updateKeys/nextKeyHashes so the keys carry forward untouched; a
   // pre-rotation DID instead must reveal its staged key (which signs) and stage
   // a fresh one in the same entry.
-  let signerKeyPair: Ed25519VerificationKey
+  let signerKeyPair: UpdateKeyPair
   let updateKeys: string[] | undefined
   let nextKeyHashes: string[] | undefined
   let newActive: WebvhUpdateKey | undefined
@@ -744,7 +783,11 @@ export async function runWebvhDocumentUpdate({
         targetDid,
         action
       }))
-      newStaged = await generateStagedKey()
+      // The next key keeps the type of the key revealed now. Once an entry
+      // has a post-quantum proof, every later entry needs one.
+      newStaged = await generateStagedKey({
+        type: updateKeyTypeOf(newActive.publicKeyMultibase)
+      })
       updateKeys = [newActive.publicKeyMultibase]
       nextKeyHashes = [newStaged.nextKeyHash]
     } else {
@@ -766,6 +809,15 @@ export async function runWebvhDocumentUpdate({
     return 1
   }
 
+  if (beforeAppend) {
+    try {
+      await beforeAppend()
+    } catch (err) {
+      console.error(`${failurePrefix}: ${(err as Error).message}`)
+      return 1
+    }
+  }
+
   const signer = makeWebvhEntrySigner(signerKeyPair)
 
   let result: Awaited<ReturnType<typeof updateDID>>
@@ -780,6 +832,15 @@ export async function runWebvhDocumentUpdate({
     })
   } catch (err) {
     console.error(`${failurePrefix}: ${(err as Error).message}`)
+    if (onAppendFailed) {
+      try {
+        await onAppendFailed()
+      } catch (undoErr) {
+        console.error(
+          `Warning: could not undo the preparation: ${(undoErr as Error).message}`
+        )
+      }
+    }
     return 1
   }
 
@@ -814,7 +875,15 @@ export async function runWebvhDocumentUpdate({
   console.error(`DID document saved to ${docPath}`)
   console.error(`DID history log saved to ${logPath}`)
   console.log(
-    JSON.stringify({ id: result.did, didDocument: result.doc }, null, 2)
+    JSON.stringify(
+      {
+        id: result.did,
+        ...(secretKeySeed === undefined ? {} : { secretKeySeed }),
+        didDocument: result.doc
+      },
+      null,
+      2
+    )
   )
   return 0
 }
@@ -829,6 +898,8 @@ export async function runWebvhDocumentUpdate({
  * @param [options.updateKey] {string[]}   Rotate to specific update key(s).
  * @param [options.enablePrerotation] {boolean}   Turn pre-rotation on.
  * @param [options.stopPrerotation] {boolean}   Turn pre-rotation off.
+ * @param [options.updateKeyType] {string}   Key type of the update key this
+ *   rotation generates (default: the type of the key it follows).
  * @param [options.keepOldKey] {boolean}   Retain the retired update key secret.
  * @param [options.withSeed] {boolean}   Emit the new/next update key's seed.
  * @param [options.yes] {boolean}   Skip the confirmation prompt.
@@ -841,6 +912,7 @@ export async function runRotateKeys(options: {
   updateKey?: string[]
   enablePrerotation?: boolean
   stopPrerotation?: boolean
+  updateKeyType?: string
   keepOldKey?: boolean
   withSeed?: boolean
   yes?: boolean
@@ -868,13 +940,31 @@ export async function runRotateKeys(options: {
     )
     return 1
   }
+  let requestedType: UpdateKeyType | undefined
+  if (options.updateKeyType !== undefined) {
+    try {
+      requestedType = parseUpdateKeyType(options.updateKeyType)
+    } catch (err) {
+      console.error((err as Error).message)
+      return 1
+    }
+    if (
+      requestedType !== 'ed25519' &&
+      !logMethodForDid(targetDid).mldsaUpdateKeys
+    ) {
+      console.error(DID_VH_UPDATE_KEY_TYPE_ERROR)
+      return 1
+    }
+  }
   // The history log is the source of truth for a stored did:webvh (the
-  // current document is just its last entry's state), so a key-only
-  // rotation ignores the resolved document.
+  // current document is just its last entry's state). A key-only rotation
+  // reads the resolved document only to keep a seed-derived update key
+  // distinct from the document keys.
   let log: DIDLog
+  let doc: Awaited<ReturnType<typeof resolveDIDFromLog>>['doc']
   let meta: Awaited<ReturnType<typeof resolveDIDFromLog>>['meta']
   try {
-    ;({ log, meta } = await resolveWebvhForUpdate({
+    ;({ log, doc, meta } = await resolveWebvhForUpdate({
       targetDid,
       action: 'rotate keys',
       offline: options.offline
@@ -928,6 +1018,15 @@ export async function runRotateKeys(options: {
   // so a single seed is unambiguous. A rotation that generates neither (a bare
   // pre-rotation reveal, --stop-prerotation, or rotating to an external
   // --update-key) has no secret to seed.
+  if (requestedType && !arm && !generatesFreshActive) {
+    console.error(
+      '--update-key-type has no effect for this rotation: it does not ' +
+        'generate a new update key (no next key is staged and the active ' +
+        'key is either revealed from a prior commitment or supplied via ' +
+        '--update-key)'
+    )
+    return 1
+  }
   if (options.withSeed && !arm && !generatesFreshActive) {
     console.error(
       '--with-seed has no effect for this rotation: it does not generate a ' +
@@ -952,7 +1051,7 @@ export async function runRotateKeys(options: {
   // beyond the locally stored active one (a co-managed DID), so the set is
   // edited, not rebuilt from the single local key -- collapsing it would
   // silently revoke the co-authorized keys.
-  let signerKeyPair: Ed25519VerificationKey
+  let signerKeyPair: UpdateKeyPair
   let newActive: WebvhUpdateKey
   let retiredActive: WebvhUpdateKey | undefined
   let newUpdateKeys: string[]
@@ -993,8 +1092,14 @@ export async function runRotateKeys(options: {
         // Fresh active key; --with-seed (when present) backs it here, since no
         // staged key is generated in this branch. Only the retired key is
         // replaced in the authorized set.
+        // It keeps the type of the key it replaces, unless
+        // --update-key-type names another.
         newActive = await exportUpdateKey(
-          await Ed25519VerificationKey.generate({ seed: seedBytes })
+          await generateUpdateKey({
+            type:
+              requestedType ?? updateKeyTypeOf(activeRecord.publicKeyMultibase),
+            seed: seedBytes
+          })
         )
         newUpdateKeys = meta.updateKeys.map(publicKeyMultibase =>
           publicKeyMultibase === activeRecord.publicKeyMultibase
@@ -1013,10 +1118,56 @@ export async function runRotateKeys(options: {
   // armed, --with-seed (when present) backs the staged key; in that case the
   // active key was revealed or supplied, not freshly generated above, so the
   // seed is unambiguously the staged key's.
+  // The staged key keeps the type of the active key, unless --update-key-type
+  // names another.
+  const stagedType =
+    requestedType ?? updateKeyTypeOf(newActive.publicKeyMultibase)
+  // An ML-DSA signer means every later entry needs a post-quantum proof. The
+  // library sees a staged key only as a hash, so Ed25519 is refused here.
+  if (
+    arm &&
+    stagedType === 'ed25519' &&
+    isMldsaPublicKeyMultibase({
+      publicKeyMultibase: signerKeyPair.publicKeyMultibase
+    })
+  ) {
+    console.error(
+      'Cannot stage an Ed25519 next update key: this entry is signed by an ' +
+        'ML-DSA key, so every later entry needs a post-quantum proof. Pass ' +
+        `--update-key-type with an ML-DSA type (${SUPPORTED_MLDSA_TYPES}).`
+    )
+    return 1
+  }
   const newStaged = arm
-    ? await generateStagedKey({ seed: seedBytes })
+    ? await generateStagedKey({ type: stagedType, seed: seedBytes })
     : undefined
   const nextKeyHashes = newStaged ? [newStaged.nextKeyHash] : []
+  // `did add-key` derives a document key from the same seed. An update key
+  // must not double as a document key, so a seed-derived key that the
+  // document already lists is refused.
+  if (options.withSeed) {
+    const seededKey = newStaged ?? newActive
+    const listed = (doc?.verificationMethod ?? []).some(
+      method => method.publicKeyMultibase === seededKey.publicKeyMultibase
+    )
+    if (listed) {
+      console.error(
+        'The update key derived from SECRET_KEY_SEED is already a ' +
+          'verification key in the document of this DID. rotate-keys does ' +
+          'not use a document key as an update key. Set a different seed ' +
+          'or omit --with-seed.'
+      )
+      return 1
+    }
+  }
+  // Only a did:webvh 1.1 log may list or reveal an ML-DSA update key, so an
+  // entry that introduces one, or commits to one, raises the method version.
+  const introducesMldsa = [
+    ...newUpdateKeys,
+    ...(newStaged ? [newStaged.publicKeyMultibase] : [])
+  ].some(publicKeyMultibase =>
+    isMldsaPublicKeyMultibase({ publicKeyMultibase })
+  )
 
   const confirmed = await confirmAction({
     message:
@@ -1042,7 +1193,8 @@ export async function runRotateKeys(options: {
       meta,
       signer,
       updateKeys: newUpdateKeys,
-      nextKeyHashes
+      nextKeyHashes,
+      ...(introducesMldsa ? { method: METHOD_PROTOCOL_V1_1 } : {})
     })
   } catch (err) {
     console.error(`Key rotation failed: ${(err as Error).message}`)

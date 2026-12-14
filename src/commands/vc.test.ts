@@ -26,6 +26,7 @@ import {
   runIssue,
   runVerify
 } from './vc.js'
+import { makeDidCommand } from './did.js'
 import { didStorageId, saveDidMeta, saveToDids } from '../storage.js'
 import { toSummary, verifyCredentialFully } from '../vc/verify.js'
 import { welcomeCredential } from '../vc/fixtures/welcomeCredential.js'
@@ -635,6 +636,62 @@ describe('did vc issue with ml-dsa', () => {
       assert.equal(result.verified, true, String(result.error))
     })
   }
+
+  it('signs with a did:key that `did create` saved', async () => {
+    await makeDidCommand().parseAsync(
+      ['create', '--type', 'ml-dsa-44', '--save'],
+      { from: 'user' }
+    )
+    const { id: did } = JSON.parse(logs[0]) as { id: string }
+    logs.length = 0
+    const file = await writeUnsignedCredential(did)
+    const code = await runIssue(file, { did })
+    assert.equal(code, 0)
+    const signed = JSON.parse(logs[0]) as { proof: Record<string, string> }
+    assert.equal(signed.proof.cryptosuite, 'mldsa44-jcs-2024')
+    assert.equal(signed.proof.verificationMethod, `${did}#vm`)
+
+    // A did:key resolves offline, from the DID itself.
+    const result = await verifyCredential({
+      credential: signed,
+      suite: new DataIntegrityProof({
+        cryptosuite: mldsa44Jcs2024.createVerifyCryptosuite()
+      }),
+      documentLoader
+    } as unknown as Parameters<typeof verifyCredential>[0])
+    assert.equal(result.verified, true, String(result.error))
+  })
+
+  it('signs with the ML-DSA document key of a did:vh', async () => {
+    await makeDidCommand().parseAsync(
+      ['create', 'vh', '--type', 'ml-dsa-65', '--save'],
+      { from: 'user' }
+    )
+    const { id: did, didDocument } = JSON.parse(logs[0]) as {
+      id: string
+      didDocument: { verificationMethod: { id: string }[] }
+    }
+    logs.length = 0
+    const file = await writeUnsignedCredential(did)
+    const code = await runIssue(file, { did })
+    assert.equal(code, 0, errors.join('\n'))
+    const signed = JSON.parse(logs[0]) as { proof: Record<string, string> }
+    assert.equal(signed.proof.cryptosuite, 'mldsa65-jcs-2024')
+    assert.equal(
+      signed.proof.verificationMethod,
+      didDocument.verificationMethod[0].id
+    )
+
+    // A did:vh resolves from its stored log.
+    const result = await verifyCredential({
+      credential: signed,
+      suite: new DataIntegrityProof({
+        cryptosuite: mldsa65Jcs2024.createVerifyCryptosuite()
+      }),
+      documentLoader
+    } as unknown as Parameters<typeof verifyCredential>[0])
+    assert.equal(result.verified, true, String(result.error))
+  })
 
   it('accepts the suite that matches the key', async () => {
     const { did } = await createSavedMldsaDid({ algorithm: 'ML-DSA-44' })
