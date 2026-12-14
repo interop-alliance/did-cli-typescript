@@ -56,10 +56,11 @@ import {
  * did:webvh log format but has no location in the DID, so its log is authored
  * and resolved through the library's did:vh entry points. `hasLocation` says
  * whether the DID names the address its log is served from. Only such a DID
- * takes the location options at creation and has a served log for the
- * fast-forward check to fetch. `mldsaMethodVersion` is the method version a
- * log must declare before it may list an ML-DSA update key. did:vh has a
- * single method version, which permits them, so it names none.
+ * takes the location options at creation. The fast-forward check reads the
+ * address from it, and needs `src` for a DID that names none.
+ * `mldsaMethodVersion` is the method version a log must declare before it
+ * may list an ML-DSA update key. did:vh has a single method version, which
+ * permits them, so it names none.
  */
 const LOG_METHODS = {
   webvh: {
@@ -210,29 +211,39 @@ export async function confirmAction({
 }
 
 /**
- * Fast-forward check: fetch the served history log of a did:webvh DID (the
- * `did.jsonl` a resolver reads) and refuse when it has entries the local log
- * lacks. The local copy is the source of truth, but a failed upload after a
- * local append, or a second admin machine, can leave the two diverged; an
- * append on a stale local log would fork the served history. A served 404
- * (never published, or wiped) counts as an empty log. A served log that is
- * behind the local one (e.g. an earlier upload failed) passes.
+ * Fast-forward check: fetch the served history log of a did:webvh or did:vh
+ * DID (the `did.jsonl` a resolver reads) and refuse when it has entries the
+ * local log lacks. The local copy is the source of truth, but a failed
+ * upload after a local append, or a second admin machine, can leave the two
+ * diverged; an append on a stale local log would fork the served history. A
+ * served 404 (never published, or wiped) counts as an empty log. A served log
+ * that is behind the local one (e.g. an earlier upload failed) passes.
  *
  * @param options {object}
- * @param options.did {string} the did:webvh DID.
+ * @param options.did {string} the did:webvh or did:vh DID.
  * @param options.log {DIDLog} the local history log.
+ * @param options.url {string} the address the log is served at.
+ * @param options.skipHint {string} how to run the command without the
+ *   check, appended to the message of a failed fetch.
+ * @param [options.noteWhenAbsent] {boolean} print a note on stderr when the
+ *   served log is a 404.
  * @returns {Promise<void>}
  * @throws {Error} if the served log cannot be fetched or parsed, is ahead of
  *   the local log, or has diverged from it.
  */
 export async function assertFastForward({
   did,
-  log
+  log,
+  url,
+  skipHint,
+  noteWhenAbsent
 }: {
   did: string
   log: DIDLog
+  url: string
+  skipHint: string
+  noteWhenAbsent?: boolean
 }): Promise<void> {
-  const url = getFileUrl(did)
   let response: Response
   try {
     response = await fetch(url, {
@@ -244,18 +255,24 @@ export async function assertFastForward({
         ? `no response within ${FETCH_TIMEOUT_MS / 1000}s`
         : (err as Error).message
     throw new Error(
-      `Could not fetch the served log at ${url}: ${reason}. ` +
-        'Pass --offline to skip the fast-forward check.',
+      `Could not fetch the served log at ${url}: ${reason}. ${skipHint}`,
       { cause: err }
     )
   }
   if (response.status === 404) {
+    if (noteWhenAbsent) {
+      console.error(
+        `Note: no log is served at ${url} (HTTP 404), so the local log was ` +
+          'not checked against a served copy. If the log is published, ' +
+          'check the --src value.'
+      )
+    }
     return
   }
   if (!response.ok) {
     throw new Error(
       `Could not fetch the served log at ${url}: HTTP ${response.status}. ` +
-        'Pass --offline to skip the fast-forward check.'
+        skipHint
     )
   }
   let served: DIDLog
@@ -263,7 +280,7 @@ export async function assertFastForward({
     served = parseDidLog(await response.text())
   } catch (err) {
     throw new Error(
-      `The served log at ${url} is not a valid did:webvh log: ` +
+      `The served log at ${url} is not a valid did:${methodOf(did)} log: ` +
         `${(err as Error).message}`,
       { cause: err }
     )
@@ -289,30 +306,98 @@ export async function assertFastForward({
 }
 
 /**
+ * Work out where the fast-forward check fetches the served log of a DID from.
+ * A did:webvh DID names the address itself. A did:vh DID names none, so the
+ * check runs for it only when `src` gives the location, and the log is then
+ * `<src>/did.jsonl`, as for the `src` DID URL parameter.
+ *
+ * @param options {object}
+ * @param options.did {string} the did:webvh or did:vh DID.
+ * @param [options.offline] {boolean} skip the fast-forward check.
+ * @param [options.src] {string} did:vh only: the location the log is served
+ *   from.
+ * @returns {{ url: string, skipHint: string, noteWhenAbsent?: boolean } |
+ *   undefined} the address of the served log, the hint for a failed fetch,
+ *   and whether a 404 there is reported, or `undefined` when no check runs.
+ * @throws {Error} if `src` is given for a did:webvh DID, together with
+ *   `offline`, or is not a usable location.
+ */
+function servedLogFor({
+  did,
+  offline,
+  src
+}: {
+  did: string
+  offline?: boolean
+  src?: string
+}): { url: string; skipHint: string; noteWhenAbsent?: boolean } | undefined {
+  if (logMethodForDid(did).hasLocation) {
+    if (src !== undefined) {
+      throw new Error(
+        '--src is only supported for did:vh. A did:webvh DID names the ' +
+          'location of its served log.'
+      )
+    }
+    if (offline) {
+      return undefined
+    }
+    return {
+      url: getFileUrl(did),
+      skipHint: 'Pass --offline to skip the fast-forward check.'
+    }
+  }
+  if (src === undefined) {
+    return undefined
+  }
+  if (offline) {
+    throw new Error(
+      '--src and --offline cannot be combined: --src asks for the ' +
+        'fast-forward check that --offline skips.'
+    )
+  }
+  try {
+    return {
+      url: didVh.deriveSrcReferences(src).srcLog,
+      skipHint: 'Omit --src to skip the fast-forward check.',
+      // The user types this location, so a 404 may be a mistyped --src.
+      noteWhenAbsent: true
+    }
+  } catch (err) {
+    throw new Error(`Invalid --src: ${(err as Error).message}`, { cause: err })
+  }
+}
+
+/**
  * Load and resolve a locally stored did:webvh history log in preparation for an
  * update, asserting it is updatable. The log is the source of truth for a
  * stored did:webvh, so its absence is what "not locally stored" means. Unless
  * `offline` is set, the fast-forward check (`assertFastForward`) runs against
  * the served log. A did:vh DID names no location to fetch a served log from,
- * so the fast-forward check does not run for it.
+ * so the fast-forward check runs for it only when `src` names one.
  *
  * @param options {object}
  * @param options.targetDid {string} the resolved did:webvh or did:vh DID.
  * @param options.action {string} verb used in error messages (e.g.
  *   `rotate keys`, `update services`).
  * @param [options.offline] {boolean} skip the fast-forward check.
+ * @param [options.src] {string} did:vh only: the location the log is served
+ *   from, as in the `src` DID URL parameter. The check fetches
+ *   `<src>/did.jsonl`.
  * @returns {Promise<{ log, doc, meta }>}
  * @throws {Error} with a user-facing message if the log is missing, fails to
- *   resolve, the DID is deactivated, or the fast-forward check fails.
+ *   resolve, the DID is deactivated, `src` is not usable, or the fast-forward
+ *   check fails.
  */
 export async function resolveWebvhForUpdate({
   targetDid,
   action,
-  offline
+  offline,
+  src
 }: {
   targetDid: string
   action: string
   offline?: boolean
+  src?: string
 }): Promise<{
   log: DIDLog
   doc: Awaited<ReturnType<typeof resolveDIDFromLog>>['doc']
@@ -339,8 +424,9 @@ export async function resolveWebvhForUpdate({
   if (resolved.meta.deactivated) {
     throw new Error(`Cannot ${action}: the DID is deactivated.`)
   }
-  if (!offline && logMethodForDid(targetDid).hasLocation) {
-    await assertFastForward({ did: targetDid, log })
+  const servedLog = servedLogFor({ did: targetDid, offline, src })
+  if (servedLog !== undefined) {
+    await assertFastForward({ did: targetDid, log, ...servedLog })
   }
   return { log, doc: resolved.doc, meta: resolved.meta }
 }
@@ -694,6 +780,8 @@ export async function persistUpdateKeysSidecar({
  *   (pre-rotation path only; default is to drop it).
  * @param [options.offline] {boolean} skip the fast-forward check against the
  *   served log.
+ * @param [options.src] {string} did:vh only: the location the log is served
+ *   from. The fast-forward check then runs against `<src>/did.jsonl`.
  * @returns {Promise<number>} the process exit code
  */
 export async function runWebvhDocumentUpdate({
@@ -708,7 +796,8 @@ export async function runWebvhDocumentUpdate({
   secretKeySeed,
   yes,
   keepOldKey,
-  offline
+  offline,
+  src
 }: {
   targetDid: string
   action: string
@@ -729,6 +818,7 @@ export async function runWebvhDocumentUpdate({
   yes?: boolean
   keepOldKey?: boolean
   offline?: boolean
+  src?: string
 }): Promise<number> {
   let log: DIDLog
   let doc: Awaited<ReturnType<typeof resolveDIDFromLog>>['doc']
@@ -737,7 +827,8 @@ export async function runWebvhDocumentUpdate({
     ;({ log, doc, meta } = await resolveWebvhForUpdate({
       targetDid,
       action,
-      offline
+      offline,
+      src
     }))
   } catch (err) {
     console.error((err as Error).message)
@@ -901,6 +992,8 @@ export async function runWebvhDocumentUpdate({
  * @param [options.yes] {boolean}   Skip the confirmation prompt.
  * @param [options.offline] {boolean}   Skip the fast-forward check against
  *   the served log.
+ * @param [options.src] {string}   did:vh only: the location the log is
+ *   served from. The fast-forward check then runs against `<src>/did.jsonl`.
  * @returns {Promise<number>}   The process exit code.
  */
 export async function runRotateKeys(options: {
@@ -913,6 +1006,7 @@ export async function runRotateKeys(options: {
   withSeed?: boolean
   yes?: boolean
   offline?: boolean
+  src?: string
 }): Promise<number> {
   const { didRef } = options
   let resolved: string | undefined
@@ -956,7 +1050,8 @@ export async function runRotateKeys(options: {
     ;({ log, doc, meta } = await resolveWebvhForUpdate({
       targetDid,
       action: 'rotate keys',
-      offline: options.offline
+      offline: options.offline,
+      src: options.src
     }))
   } catch (err) {
     console.error((err as Error).message)

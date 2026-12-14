@@ -789,3 +789,22 @@ nothing.
 seed-derived key that the document lists. The same check should cover
 `meta.updateKeys` and the new `updateKeys`. It is a behavior change: a second
 seeded rotation under one seed exits 1 where it used to succeed.
+
+### CLI-30: Fast-forward check for did:vh
+
+- status: done
+- done: 2026-12-14
+- priority: low
+- labels: vh
+- acceptance:
+  - [x] The did:vh update commands accept a log location (for example
+        `--src <url>`) and run the fast-forward check against the log served
+        there before signing
+  - [x] Without a location the commands behave as today (no check)
+  - [x] Tests cover a served log that is ahead of, and one that has diverged
+        from, the local log
+
+discovered-from: CLI-28. A did:vh DID names no location, so
+`resolveWebvhForUpdate` skips `assertFastForward` for it. A controller who
+publishes the log at a known location has the same stale-local-log risk as
+did:webvh.
