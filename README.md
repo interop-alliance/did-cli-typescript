@@ -759,6 +759,11 @@ Update keys saved to /home/user/.config/did-cli-wallet/dids/webvh/did:webvh:Qm..
 `ml-dsa-65` or `ml-dsa-87` gives an ML-DSA document key. `--type ecdsa` is
 rejected.
 
+With `--with-seed` or `SECRET_KEY_SEED`, an ML-DSA document key is the key
+`key create` derives for that type. The exception is a document key of the same
+parameter set as the update key. That derivation is the update key itself, so
+the document key is random instead. An Ed25519 document key is always random.
+
 ```
 ./di did create webvh --url https://example.com --type ml-dsa-65 --save
 ./di did create vh --type ml-dsa-44 --save

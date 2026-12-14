@@ -810,6 +810,9 @@ export async function runCreate(options: {
       // here as an Ed25519 or ML-DSA Multikey); otherwise it is generated,
       // as the key type `--type` names.
       const isExternalDocKey = options.verificationKey !== undefined
+      const { secretKeySeed, seedBytes } = await deriveSeed({
+        withSeed: options.withSeed
+      })
       let docKey: WebvhDocumentKey
       if (options.verificationKey !== undefined) {
         try {
@@ -819,7 +822,14 @@ export async function runCreate(options: {
           return 1
         }
       } else if (mldsaAlgorithm) {
-        docKey = await generateMldsaKey({ algorithm: mldsaAlgorithm })
+        // An ML-DSA document key is derived from the secret key seed, as
+        // `key create` derives it. The update key of the same parameter set
+        // is that same key, and a document does not list an update key, so
+        // in that case the document key stays random.
+        docKey = await generateMldsaKey({
+          algorithm: mldsaAlgorithm,
+          seedBytes: mldsaAlgorithm === updateKeyType ? undefined : seedBytes
+        })
       } else {
         docKey = await Ed25519VerificationKey.generate()
       }
@@ -838,10 +848,6 @@ export async function runCreate(options: {
         )
         return 1
       }
-
-      const { secretKeySeed, seedBytes } = await deriveSeed({
-        withSeed: options.withSeed
-      })
 
       // Update key A: the active authorization key. It is what the DID
       // identifier (SCID) derives from, so it is the seed-derived one.
