@@ -38,6 +38,8 @@
   the document key, and `--verification-key` accepts an ML-DSA public key. The
   verification method id fragment of an ML-DSA
   key is the short key id, and `--vm-id-fragment` is rejected for it.
+  `--with-seed` and `SECRET_KEY_SEED` derive the ML-DSA document key as
+  `key create` does, unless the update key is of the same parameter set.
 - `did add-key` works on did:webvh and did:vh DIDs, with `ed25519` and ML-DSA
   keys. It appends a log entry that lists the new key after the current ones,
   and accepts a metadata handle for the DID. The new key's secret is saved to

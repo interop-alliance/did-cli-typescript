@@ -322,6 +322,21 @@ describe('di did with ML-DSA keys', () => {
         )
       })
 
+      it('derives the document key from SECRET_KEY_SEED', async () => {
+        process.env.SECRET_KEY_SEED = SEED
+        const { didDocument } = await createSaved('--type', 'ml-dsa-65')
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        logs = []
+        await makeKeyCommand().parseAsync(['create', '--type', 'ml-dsa-65'], {
+          from: 'user'
+        })
+        const key = JSON.parse(logs.join('\n'))
+        assert.equal(
+          didDocument.verificationMethod[0].publicKeyMultibase,
+          key.publicKeyMultibase
+        )
+      })
+
       it('rejects --vm-id-fragment with an ML-DSA key', async () => {
         await createSaved('--type', 'ml-dsa-44', '--vm-id-fragment', 'short')
         assert.equal(exitCode, 1)
@@ -743,6 +758,43 @@ describe('di did with ML-DSA keys', () => {
       })
       const key = JSON.parse(logs.join('\n'))
       assert.deepEqual(first.parameters.updateKeys, [key.publicKeyMultibase])
+    })
+
+    it('a seeded document key of the update key type stays random', async () => {
+      process.env.SECRET_KEY_SEED = SEED
+      const { id, didDocument } = await createWebvh(
+        '--type',
+        'ml-dsa-44',
+        '--update-key-type',
+        'ml-dsa-44'
+      )
+      assert.equal(exitCode, undefined, errors.join('\n'))
+      const [first] = await storedLog(id)
+      const [docMethod] = didDocument.verificationMethod
+      assert.match(docMethod.publicKeyMultibase, /^ukC/)
+      assert.ok(
+        !first.parameters.updateKeys.includes(docMethod.publicKeyMultibase)
+      )
+    })
+
+    it('a seeded document key of another type than the update key is derived', async () => {
+      process.env.SECRET_KEY_SEED = SEED
+      const { didDocument } = await createWebvh(
+        '--type',
+        'ml-dsa-65',
+        '--update-key-type',
+        'ml-dsa-44'
+      )
+      assert.equal(exitCode, undefined, errors.join('\n'))
+      logs = []
+      await makeKeyCommand().parseAsync(['create', '--type', 'ml-dsa-65'], {
+        from: 'user'
+      })
+      const key = JSON.parse(logs.join('\n'))
+      assert.equal(
+        didDocument.verificationMethod[0].publicKeyMultibase,
+        key.publicKeyMultibase
+      )
     })
 
     it('document updates sign with the ML-DSA update key', async () => {
