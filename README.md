@@ -190,7 +190,8 @@ SECRET_KEY_SEED=z1AXVyT6G1Qk3E9cMPkDYY6wVRpZjVGWAZ3TfrAgFZkX6bv ./di key create
 ```
 
 Specify an explicit key type with `--type` (defaults to `ed25519`; supported:
-`ed25519`, `ecdsa`, `x25519`, `hmac`, `aes256`):
+`ed25519`, `ecdsa`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `x25519`, `hmac`,
+`aes256`):
 
 ```
 SECRET_KEY_SEED=z1Aaj5A4UCsd... ./di key create --type ed25519
@@ -219,6 +220,42 @@ hyphenated `p-256` and SECG `secp256r1` spellings, case-insensitively):
 ECDSA keys are serialized as Multikey, the same as Ed25519. Note that ECDSA key
 generation is non-deterministic (it cannot be derived from a seed), so
 `--with-seed` and `SECRET_KEY_SEED` are not supported with `--type ecdsa`.
+
+Generate a post-quantum ML-DSA (FIPS 204) signing key with `--type ml-dsa-44`,
+`ml-dsa-65` or `ml-dsa-87`. The type names the parameter set and is
+case-insensitive:
+
+```
+./di key create --type ml-dsa-65 --save --handle pq
+```
+
+ML-DSA keys are serialized as Multikey. The secret half is the 32-byte seed, in
+`secretSeedMultibase`:
+
+```json
+{
+  "@context": "https://w3id.org/security/multikey/v1",
+  "type": "Multikey",
+  "publicKeyMultibase": "ukSQ...",
+  "secretSeedMultibase": "umyb..."
+}
+```
+
+An ML-DSA `publicKeyMultibase` is 1,700 to 3,500 characters long, so give a
+saved key a `--handle` and refer to it by that. The saved file is named after
+the key's short `zQm...` id (a SHA-256 multihash of the public key) instead of
+the full fingerprint. ML-DSA keys are supported by the `key` commands only. They
+cannot be used with `did create` or `vc issue` yet.
+
+`--with-seed` and `SECRET_KEY_SEED` work as for Ed25519. The ML-DSA key seed is
+not the secret key seed itself. It is derived with HKDF-SHA256 (empty salt, 32
+bytes out) under an info label that names the parameter set, such as
+`ml-dsa-44-key-derivation`. The same `SECRET_KEY_SEED` therefore gives an
+unrelated key for each parameter set and for Ed25519.
+
+```
+SECRET_KEY_SEED=z1Aaj5A4UCsd... ./di key create --type ml-dsa-44
+```
 
 Generate an X25519 (Curve25519) key agreement key -- for Diffie-Hellman key
 exchange / encryption, not signing -- with `--type x25519`:
@@ -381,6 +418,9 @@ Handle       issuer-signing
 Description  Demo issuer signing key
 DIDs         did:key:z6Mkr...
 ```
+
+For an ML-DSA key the table has a `Key ID` row with the short `zQm...` id in
+place of the `Fingerprint` row. `--meta --json` still has the full fingerprint.
 
 `--meta --json` prints the same metadata as a JSON object.
 

@@ -33,8 +33,9 @@ import { loadDidDocument } from '../storage.js'
 
 /**
  * The suite class `ZcapClient` signs a delegation with, per stored key type.
+ * ML-DSA keys have no suite wired up yet.
  */
-const SUITE_CLASS: Record<KeyType, SignatureSuiteClass> = {
+const SUITE_CLASS: Record<Exclude<KeyType, 'ml-dsa'>, SignatureSuiteClass> = {
   ed25519: Ed25519Signature2020,
   ecdsa: EcdsaJcs2019
 }
@@ -69,6 +70,9 @@ export async function loadDelegationSigner({
       purpose: 'capabilityDelegation'
     })
     const { signer, keyType } = await loadStoredSigner({ did, keyId })
+    if (keyType === 'ml-dsa') {
+      throw new Error('Delegating zcaps with ML-DSA keys is not supported.')
+    }
     return { signer, SuiteClass: SUITE_CLASS[keyType] }
   }
 

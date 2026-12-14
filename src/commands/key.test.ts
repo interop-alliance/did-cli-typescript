@@ -1,10 +1,15 @@
 import { describe, it, beforeEach, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createHash } from 'node:crypto'
-import { IdDecoder } from '@digitalcredentials/bnid'
+import { createHash, hkdfSync } from 'node:crypto'
+import {
+  decodeSecretKeySeed,
+  generateSecretKeySeed,
+  IdDecoder
+} from '@digitalcredentials/bnid'
+import * as MldsaMultikey from '@interop/mldsa-multikey'
 import { makeKeyCommand } from './key.js'
 import { makeDidCommand } from './did.js'
 
@@ -142,7 +147,7 @@ describe('did key', () => {
         assert.ok(content.secretKeyMultibase)
 
         // filename format: YYYY-MM-DD-ed25519-<publicKeyMultibase>.json
-        const filename = filePath.slice(filePath.lastIndexOf('/') + 1)
+        const filename = basename(filePath)
         assert.match(filename, /^\d{4}-\d{2}-\d{2}-ed25519-z6Mk.*\.json$/)
 
         // stdout still outputs the key JSON
@@ -204,9 +209,129 @@ describe('did key', () => {
           { from: 'user' }
         )
         const filePath = errors[0].slice('Key saved to '.length)
-        const filename = filePath.slice(filePath.lastIndexOf('/') + 1)
+        const filename = basename(filePath)
         // filename format: YYYY-MM-DD-ecdsa-p256-<publicKeyMultibase>.json
         assert.match(filename, /^\d{4}-\d{2}-\d{2}-ecdsa-p256-zDna.*\.json$/)
+      } finally {
+        await rm(walletDir, { recursive: true })
+      }
+    })
+
+    for (const type of ['ml-dsa-44', 'ml-dsa-65', 'ML-DSA-87']) {
+      it(`generates an ${type} key`, async () => {
+        await makeKeyCommand().parseAsync(['create', '--type', type], {
+          from: 'user'
+        })
+        assert.equal(exitCode, undefined)
+        const parsed = JSON.parse(logs[0])
+        assert.equal(parsed.type, 'Multikey')
+        const imported = await MldsaMultikey.from({ key: parsed })
+        assert.equal(imported.publicKey.algorithm, type.toUpperCase())
+        assert.ok(parsed.secretSeedMultibase)
+        assert.equal(parsed.secretKeyMultibase, undefined)
+      })
+    }
+
+    it('ml-dsa --with-seed wraps output with secretKeySeed and keyPair', async () => {
+      await makeKeyCommand().parseAsync(
+        ['create', '--type', 'ml-dsa-44', '--with-seed'],
+        { from: 'user' }
+      )
+      assert.equal(exitCode, undefined)
+      const parsed = JSON.parse(logs[0])
+      assert.ok(parsed.secretKeySeed)
+      assert.ok(parsed.keyPair.publicKeyMultibase)
+      assert.ok(parsed.keyPair.secretSeedMultibase)
+    })
+
+    it('ml-dsa derives a domain-separated key from SECRET_KEY_SEED', async () => {
+      const secretKeySeed = await generateSecretKeySeed()
+      process.env.SECRET_KEY_SEED = secretKeySeed
+      try {
+        const seedBytes = decodeSecretKeySeed({ secretKeySeed })
+        for (const type of ['ml-dsa-44', 'ml-dsa-65']) {
+          logs.length = 0
+          await makeKeyCommand().parseAsync(['create', '--type', type], {
+            from: 'user'
+          })
+          const { secretSeedMultibase } = JSON.parse(logs[0])
+
+          // the ML-DSA seed is HKDF-SHA256(secret key seed, empty salt, label)
+          const algorithm = type.toUpperCase() as MldsaMultikey.MldsaAlgorithm
+          const expected = await MldsaMultikey.generate({
+            algorithm,
+            seed: new Uint8Array(
+              hkdfSync(
+                'sha256',
+                seedBytes,
+                new Uint8Array(0),
+                `${type}-key-derivation`,
+                32
+              )
+            )
+          })
+          const exported = await expected.export({ secretKey: true })
+          assert.equal(secretSeedMultibase, exported.secretSeedMultibase)
+          // it is not the secret key seed itself, which is the Ed25519 seed
+          const { secretKey } = await expected.export({
+            secretKey: true,
+            raw: true
+          })
+          assert.notDeepEqual(secretKey, seedBytes)
+        }
+      } finally {
+        delete process.env.SECRET_KEY_SEED
+      }
+    })
+
+    it('saves an ml-dsa key and round-trips list/show/remove', async () => {
+      const walletDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
+      process.env.WALLET_DIR = walletDir
+      try {
+        await makeKeyCommand().parseAsync(
+          ['create', '--type', 'ml-dsa-65', '--save', '--handle', 'pq'],
+          { from: 'user' }
+        )
+        const filePath = errors[0].slice('Key saved to '.length)
+        const filename = basename(filePath)
+        // filename format: YYYY-MM-DD-ml-dsa-65-<zQm... key id>.json
+        assert.match(
+          filename,
+          /^\d{4}-\d{2}-\d{2}-ml-dsa-65-zQm[1-9A-HJ-NP-Za-km-z]+\.json$/
+        )
+        const created = JSON.parse(logs[0])
+        logs.length = 0
+        errors.length = 0
+
+        await makeKeyCommand().parseAsync(['list', '--json'], { from: 'user' })
+        const [entry] = JSON.parse(logs.join('\n'))
+        assert.equal(entry.type, 'ml-dsa-65')
+        assert.equal(entry.handle, 'pq')
+        assert.equal(entry.fingerprint, created.publicKeyMultibase)
+        logs.length = 0
+
+        // by handle, and by the full publicKeyMultibase fingerprint
+        for (const ref of ['pq', created.publicKeyMultibase]) {
+          await makeKeyCommand().parseAsync(['show', ref], { from: 'user' })
+          const shown = JSON.parse(logs[0])
+          assert.equal(shown.publicKeyMultibase, created.publicKeyMultibase)
+          assert.equal(shown.secretSeedMultibase, undefined)
+          assert.equal(shown.secretKeyMultibase, undefined)
+          logs.length = 0
+        }
+
+        // the metadata table shows the short key id, not the full fingerprint
+        await makeKeyCommand().parseAsync(['show', 'pq', '--meta'], {
+          from: 'user'
+        })
+        assert.match(logs[0], /Key ID\s+zQm[1-9A-HJ-NP-Za-km-z]+\n/)
+        assert.ok(!logs[0].includes(created.publicKeyMultibase))
+        assert.ok(logs[0].split('\n').every(line => line.length < 120))
+        logs.length = 0
+
+        await makeKeyCommand().parseAsync(['remove', 'pq'], { from: 'user' })
+        assert.equal(exitCode, undefined)
+        assert.deepEqual(await readdir(join(walletDir, 'keys')), [])
       } finally {
         await rm(walletDir, { recursive: true })
       }
@@ -241,7 +366,7 @@ describe('did key', () => {
           { from: 'user' }
         )
         const filePath = errors[0].slice('Key saved to '.length)
-        const filename = filePath.slice(filePath.lastIndexOf('/') + 1)
+        const filename = basename(filePath)
         // filename format: YYYY-MM-DD-x25519-<publicKeyMultibase>.json
         assert.match(filename, /^\d{4}-\d{2}-\d{2}-x25519-z6LS.*\.json$/)
       } finally {
@@ -307,7 +432,7 @@ describe('did key', () => {
         )
         const created = JSON.parse(logs[0])
         const filePath = errors[0].slice('Key saved to '.length)
-        const filename = filePath.slice(filePath.lastIndexOf('/') + 1)
+        const filename = basename(filePath)
         // filename format: YYYY-MM-DD-hmac-urn_uuid_<uuid>.json
         assert.match(filename, /^\d{4}-\d{2}-\d{2}-hmac-urn_uuid_.*\.json$/)
 
@@ -401,7 +526,7 @@ describe('did key', () => {
         )
         const created = JSON.parse(logs[0])
         const filePath = errors[0].slice('Key saved to '.length)
-        const filename = filePath.slice(filePath.lastIndexOf('/') + 1)
+        const filename = basename(filePath)
         // filename format: YYYY-MM-DD-aes256-urn_kek_sha256_<hex>.json
         assert.match(
           filename,

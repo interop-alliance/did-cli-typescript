@@ -6,10 +6,12 @@
  */
 import { driver } from '@interop/did-method-key'
 import * as EcdsaMultikey from '@interop/ecdsa-multikey'
+import * as MldsaMultikey from '@interop/mldsa-multikey'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import { createSigner } from '@interop/ed25519-signature'
 import type { IDidDocument, ISigner } from '@interop/data-integrity-core'
 import { isEcdsaPublicKeyMultibase } from './ecdsa.js'
+import { isMldsaPublicKeyMultibase } from './mldsa.js'
 import {
   loadDidKeys,
   selectStoredKey,
@@ -18,10 +20,10 @@ import {
 } from '../storage.js'
 
 /**
- * The signing key types the CLI stores: ed25519 and ecdsa keys both export as
- * `type: "Multikey"` and are told apart by their multibase header.
+ * The signing key types the CLI stores: ed25519, ecdsa and ML-DSA keys all
+ * export as `type: "Multikey"` and are told apart by their multibase header.
  */
-export type KeyType = 'ed25519' | 'ecdsa'
+export type KeyType = 'ed25519' | 'ecdsa' | 'ml-dsa'
 
 /**
  * Returns the id of the verification method a DID document names for
@@ -78,17 +80,17 @@ export async function loadStoredSigner({
 
 /**
  * Imports a stored key pair with the key class its type calls for and derives
- * a signer from it. Both ed25519 and ecdsa keys export with
+ * a signer from it. Ed25519, ecdsa and ML-DSA keys all export with
  * `type: "Multikey"`, so the multibase prefix is what tells them apart: ecdsa
- * P-256/P-384/P-521 keys carry the ecdsa-multikey headers, and everything else
- * is treated as ed25519.
+ * P-256/P-384/P-521 keys carry the ecdsa-multikey headers, ML-DSA keys carry
+ * the mldsa-multikey headers, and everything else is treated as ed25519.
  *
  * @param options {object}
  * @param options.storedKey {StoredKeyPair}   The exported key pair, secret
  *   half included.
  * @returns {Promise<{signer: ISigner, keyType: KeyType}>}
  */
-async function signerForStoredKey({
+export async function signerForStoredKey({
   storedKey
 }: {
   storedKey: StoredKeyPair
@@ -100,6 +102,14 @@ async function signerForStoredKey({
   ) {
     const keyPair = await EcdsaMultikey.from(storedKey)
     return { signer: keyPair.signer(), keyType: 'ecdsa' }
+  }
+  if (
+    isMldsaPublicKeyMultibase({
+      publicKeyMultibase: storedKey.publicKeyMultibase
+    })
+  ) {
+    const keyPair = await MldsaMultikey.from({ key: storedKey })
+    return { signer: keyPair.signer(), keyType: 'ml-dsa' }
   }
   const keyPair = await Ed25519VerificationKey.from(storedKey)
   return { signer: createSigner(keyPair), keyType: 'ed25519' }

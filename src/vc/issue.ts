@@ -30,9 +30,13 @@ import {
 /**
  * The supported `--suite` values per key type. The signing key's type (read
  * from its multibase header) determines which suites are usable; an ed25519 key
- * cannot sign with an ecdsa cryptosuite and vice versa.
+ * cannot sign with an ecdsa cryptosuite and vice versa. ML-DSA keys have no
+ * suite wired up yet.
  */
-const SUPPORTED_SUITES: Record<KeyType, readonly string[]> = {
+const SUPPORTED_SUITES: Record<
+  Exclude<KeyType, 'ml-dsa'>,
+  readonly string[]
+> = {
   ed25519: ['eddsa-rdfc-2022', 'Ed25519Signature2020'],
   ecdsa: ['ecdsa-rdfc-2019']
 }
@@ -40,7 +44,7 @@ const SUPPORTED_SUITES: Record<KeyType, readonly string[]> = {
 /**
  * The default `--suite` for each key type, used when no `--suite` is given.
  */
-const DEFAULT_SUITE: Record<KeyType, string> = {
+const DEFAULT_SUITE: Record<Exclude<KeyType, 'ml-dsa'>, string> = {
   ed25519: 'eddsa-rdfc-2022',
   ecdsa: 'ecdsa-rdfc-2019'
 }
@@ -134,6 +138,9 @@ function buildSuite({
   keyType: KeyType
   suite?: string
 }): DataIntegrityProof | Ed25519Signature2020 {
+  if (keyType === 'ml-dsa') {
+    throw new Error('Issuing credentials with ML-DSA keys is not supported.')
+  }
   const resolvedSuite = suite ?? DEFAULT_SUITE[keyType]
   const supported = SUPPORTED_SUITES[keyType]
   if (!supported.includes(resolvedSuite)) {
