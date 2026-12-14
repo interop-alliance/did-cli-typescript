@@ -24,6 +24,9 @@
   `@interop/mldsa-signature`. The suite follows the key's parameter set, and
   `--suite` accepts only that one. The credential is checked as JSON-LD before
   signing, since the JCS suites do not process its contexts.
+- `vc verify` verifies `mldsa44-jcs-2024`, `mldsa65-jcs-2024` and
+  `mldsa87-jcs-2024` proofs, through the default suites of
+  `@interop/verifier-core` 4.2.0.
 - `did create key`, `did create web` and `did add-key` accept the `--type`
   values `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87`. An ML-DSA did:key uses the
   verification method id `<did>#vm` and is saved under

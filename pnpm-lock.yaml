@@ -15,14 +15,14 @@ importers:
         specifier: ^4.0.0
         version: 4.1.0
       '@interop/data-integrity-core':
-        specifier: ^8.15.0
-        version: 8.15.0
+        specifier: ^8.16.0
+        version: 8.16.0
       '@interop/data-integrity-proof':
-        specifier: ^3.6.0
-        version: 3.6.0
+        specifier: ^3.6.1
+        version: 3.6.1
       '@interop/did-io':
         specifier: ^4.3.0
-        version: 4.3.0(@interop/data-integrity-core@8.15.0)
+        version: 4.3.0(@interop/data-integrity-core@8.16.0)
       '@interop/did-method-key':
         specifier: ^7.6.0
         version: 7.6.0
@@ -30,8 +30,8 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1
       '@interop/did-method-webvh':
-        specifier: link:../did-method-webvh
-        version: link:../did-method-webvh
+        specifier: ^5.24.0
+        version: 5.24.0(@interop/data-integrity-core@8.16.0)
       '@interop/did-web-resolver':
         specifier: ^6.5.1
         version: 6.5.1
@@ -63,20 +63,20 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
       '@interop/mldsa-signature':
-        specifier: ^2.0.0
-        version: 2.0.0
+        specifier: ^2.0.2
+        version: 2.0.2
       '@interop/pws-client':
         specifier: ^0.113.0
         version: 0.113.0(@interop/jsonld-signatures@11.9.0)
       '@interop/security-document-loader':
-        specifier: ^10.1.6
-        version: 10.1.6
+        specifier: ^10.1.7
+        version: 10.1.7
       '@interop/vc':
-        specifier: ^11.1.2
-        version: 11.1.2
+        specifier: ^11.1.3
+        version: 11.1.3
       '@interop/verifier-core':
-        specifier: ^4.1.2
-        version: 4.1.2(@interop/data-integrity-core@8.15.0)
+        specifier: ^4.2.0
+        version: 4.2.0(@interop/data-integrity-core@8.16.0)
       '@interop/wallet-core':
         specifier: ^0.115.0
         version: 0.115.0(@interop/jsonld-signatures@11.9.0)(@interop/pws-client@0.113.0(@interop/jsonld-signatures@11.9.0))(@interop/storage-core@0.48.0)
@@ -475,12 +475,12 @@ packages:
     resolution: {integrity: sha512-S7BmCeVOlvSfa6uFmpWQyWfbJUT/tqZKoPRVpNNmdT0JU6s3gyFeWbVQz4PKkd3Nm2gvtFE1f92B9lXZ4xrQfQ==}
     engines: {node: '>=24.0'}
 
-  '@interop/data-integrity-core@8.15.0':
-    resolution: {integrity: sha512-6HAaY0sWMe3WGZppby+6SoQ5B5ASo/kVzCei2UpV/kUklq3OXDPAR6195PdNVRCCvDSQjIhpzZH86/5/Gv1IOA==}
+  '@interop/data-integrity-core@8.16.0':
+    resolution: {integrity: sha512-NFEatDAVFPcY888hOHAf0NEVsvAbQG0H1PZps99croPOlgYENcB+vRSXuR4fEm3wyf0skI1hx5SadLWK4/ZmWA==}
     engines: {node: '>=24.0'}
 
-  '@interop/data-integrity-proof@3.6.0':
-    resolution: {integrity: sha512-N2NkOBmt09Q7XbJY8OrGzwgXEqQKS6keo2tbC1cgWAWZ+oevZ4WFtxWxMqr4U/FakOF6H+7HPsACIpHbI9KMhQ==}
+  '@interop/data-integrity-proof@3.6.1':
+    resolution: {integrity: sha512-V6GoXQo1g9ksaswnV/3kF3DPq8RPdsLGNkC5L+r+ADSfWOfB3tb8d1wTmWkz1zNVXII3k//S0HC3+rmnBlYHhw==}
     engines: {node: '>=24.0'}
 
   '@interop/did-io@4.3.0':
@@ -497,11 +497,17 @@ packages:
     resolution: {integrity: sha512-0zinD/CxFdweouexEZ474YTybhAPriKAWtup1LPW+4z761bo3St0qWmjU9+4by9CNKw/C+LE86oN4tj29J6/cw==}
     engines: {node: '>=24.0'}
 
-  '@interop/did-method-webvh@5.22.1':
-    resolution: {integrity: sha512-mWNwG2uZa2xeIGbSrC6XLDA0jtfcaIn55jOLcGM4olUjr0BhR4N7qMiFOIsFvkpW9En1IL1Qc/nPrSp2N+1RHQ==}
-    engines: {node: '>=22'}
+  '@interop/did-method-webvh@5.23.0':
+    resolution: {integrity: sha512-g1yhb/w0iMaVEhcA5IxpT1uqWPQzKruQnSvMwJbN3LPvbcSm9Nf6aRzCzL1hWmzQ4meBcekp0CAF2bff+9tlyQ==}
+    engines: {node: '>=24'}
     peerDependencies:
-      '@interop/data-integrity-core': ^8.10.0
+      '@interop/data-integrity-core': ^8.15.0
+
+  '@interop/did-method-webvh@5.24.0':
+    resolution: {integrity: sha512-+mFAocQpAbnZiimOq3ARS1zlcTm6ymJtM5x7OeqouEqNnaGeK6MBOCwHXv0tH2lDo+lC1KL/oR8/0hV0CxFGGQ==}
+    engines: {node: '>=24'}
+    peerDependencies:
+      '@interop/data-integrity-core': ^8.15.0
 
   '@interop/did-web-resolver@6.5.1':
     resolution: {integrity: sha512-okhILjG5vummD6wF1FsHg1OElXiV4w24Zx7UAh/gZvcSzuDt2AXlCokd6aAR96ZXbq+QnSKMn0rDFyOYRWmKJw==}
@@ -601,16 +607,16 @@ packages:
       react-native-get-random-values:
         optional: true
 
-  '@interop/mldsa-signature@2.0.0':
-    resolution: {integrity: sha512-tNrSJTH4e4FsGZXkEHLjcAQH7+BtoQPQu/zhtvdSKciU9UepV00NEFgkkx4UQf6u2Ndop8KodOCaV4IcP2YM7w==}
+  '@interop/mldsa-signature@2.0.2':
+    resolution: {integrity: sha512-vE2dqTuV1VHkidFS6Zcu7EXNsO8sl7k4p9/Y+uS/Y249q2P4ns0Tz/9DtT2mI/k3WogKT/rIkKFVbwvefx7U/w==}
     engines: {node: '>=24.0'}
 
   '@interop/pws-client@0.113.0':
     resolution: {integrity: sha512-S4pjW59qZznYz4d2X+vdMQtA1rZBYDbspZhCb2AIdxfGSsZ2kHnIr3Ulznge7O9dqKVBbUYTvirNtCI+N++SLQ==}
     engines: {node: '>=24.0'}
 
-  '@interop/security-document-loader@10.1.6':
-    resolution: {integrity: sha512-FMWqpj9KYZw29bAl41RBnRXixoJKPvvs3Jup5LEYzSpKfc6bt8ywkAI8F9zmgFmJNlZyzx9LJWm09sM35d8cRA==}
+  '@interop/security-document-loader@10.1.7':
+    resolution: {integrity: sha512-Jz3GLPqHYK8OQ9Bd9G/hi7HlZywElXX5XO/eFvEXeqjtEU535Xu528g+dPjEsu5n/SWBbVMQlc84WH2uDIspFQ==}
     engines: {node: '>=24.0'}
 
   '@interop/social-core@0.8.1':
@@ -625,15 +631,15 @@ packages:
     resolution: {integrity: sha512-aDosf9z9H/7r3iVknLQ5LQjBVSgD1hypACuF+IarwChoCEyBknKIynJ/tHhYwx7tT7ELzkxC97+thN53p4wW/A==}
     engines: {node: '>=24.0'}
 
-  '@interop/vc@11.1.2':
-    resolution: {integrity: sha512-H3d71CbEeyYiplj062xbxoCJyVGdea9ppdaT0Ks/vXywWsjBJ622O3KjDxZnI7MqTFgTCASAVV6KYVcVC73TVA==}
+  '@interop/vc@11.1.3':
+    resolution: {integrity: sha512-9WSq/7MBnFfUcfT1caiVz6mZRlHxih3thbU43uFsQ8+rrQM2emgDRIp4ucJfh9wjGDtKMgxZW9+g7xbZc1Udag==}
     engines: {node: '>=24.0'}
 
-  '@interop/verifier-core@4.1.2':
-    resolution: {integrity: sha512-6vuWr4Sem1gflRJb/YA2TVh3w2bOrhAUGrCkIFfqETnxV8FI8OMPOeTRTsJ99XJCffuY3Q8LS0tnUp6OPRurxQ==}
+  '@interop/verifier-core@4.2.0':
+    resolution: {integrity: sha512-RhjTxtBttYy6UqLb70RLYxvkGRCIMuNRTdLFRZBiDLcr9x0xWe/n8LqfrgzywZ8xsVvYw60o38ElKbRBsfR1wg==}
     engines: {node: '>=24.0'}
     peerDependencies:
-      '@interop/data-integrity-core': ^8.10.0
+      '@interop/data-integrity-core': ^8.16.0
 
   '@interop/vh-resource-log@0.11.0':
     resolution: {integrity: sha512-ZJuTdIMcR6v6gZttf1pjCE8VjfgZaO1jVjGgsEBn2qvDzc6OfIkHrz5XnoKfJCGjUN+Az84S7ppWHv0qj5BbBw==}
@@ -652,10 +658,6 @@ packages:
     engines: {node: '>=24.0'}
     peerDependencies:
       '@interop/pws-client': '>=0.105.0 <1.0.0'
-
-  '@interop/x25519-key-agreement-key@5.4.3':
-    resolution: {integrity: sha512-B9/nkteXhceT1Psy+0Lwg4R4JzW6TUYDe8AgPIc3nsQKOCdIQ4MjjUPy9/kQ7eTnzW+GR0FcTSKDy6/GQqlwdQ==}
-    engines: {node: '>=24.0'}
 
   '@interop/x25519-key-agreement-key@5.5.0':
     resolution: {integrity: sha512-qOm+yxMg4TY0t0wagxv81qB4PMeTA3ELwqLi8FS9PNw5NDtP+v9P/fQoJ+yLHhSfc7M+9wdVAlIJ1Ay1tgnjnA==}
@@ -1402,6 +1404,10 @@ packages:
 
   json-canonicalize@3.0.0:
     resolution: {integrity: sha512-PW21BtLiKRV7gJcT8jf2X4UNN2AF4c1TYEVug1wAWRQSGBJj7fL+v4NgOkIo54SCBPFDyqzMcOJNhjwywCIBuw==}
+    engines: {node: '>=8.5'}
+
+  json-canonicalize@3.0.1:
+    resolution: {integrity: sha512-xEzkTucfHhDooWOSMOvrlll9oTk6/mXZIerF2DFWA2chHZsnc2zrmAKjVOyDbSYHr0e3Djx9F89nZ3U2Bn+lSw==}
     engines: {node: '>=8.5'}
 
   json-schema-traverse@0.4.1:
@@ -2209,31 +2215,31 @@ snapshots:
 
   '@interop/capability-agent@0.2.2':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/ed25519-verification-key': 8.3.0
     transitivePeerDependencies:
       - react-native-get-random-values
 
-  '@interop/data-integrity-core@8.15.0':
+  '@interop/data-integrity-core@8.16.0':
     dependencies:
-      '@scure/base': 2.5.1
-
-  '@interop/data-integrity-proof@3.6.0':
-    dependencies:
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/jsonld-signatures': 11.9.0
       '@noble/hashes': 2.5.0
       '@scure/base': 2.5.1
 
-  '@interop/did-io@4.3.0(@interop/data-integrity-core@8.15.0)':
+  '@interop/data-integrity-proof@3.6.1':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/jsonld-signatures': 11.9.0
+      '@scure/base': 2.5.1
+
+  '@interop/did-io@4.3.0(@interop/data-integrity-core@8.16.0)':
+    dependencies:
+      '@interop/data-integrity-core': 8.16.0
       '@interop/lru-memoize': 4.0.3
 
   '@interop/did-method-key@7.6.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.16.0)
       '@interop/ed25519-verification-key': 8.3.0
       '@interop/x25519-key-agreement-key': 5.5.0
     transitivePeerDependencies:
@@ -2242,27 +2248,43 @@ snapshots:
   '@interop/did-method-peer@0.1.1':
     dependencies:
       '@interop/bnid': 6.0.2
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
-      '@interop/x25519-key-agreement-key': 5.4.3
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.16.0)
+      '@interop/x25519-key-agreement-key': 5.5.0
       '@noble/hashes': 2.5.0
       '@scure/base': 2.5.1
     transitivePeerDependencies:
       - react-native-get-random-values
 
-  '@interop/did-method-webvh@5.22.1(@interop/data-integrity-core@8.15.0)':
+  '@interop/did-method-webvh@5.23.0(@interop/data-integrity-core@8.16.0)':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/mldsa-multikey': 2.4.0
+      '@interop/mldsa-signature': 2.0.2
       '@noble/curves': 2.5.0
       '@noble/hashes': 2.5.0
       '@scure/base': 2.5.1
-      json-canonicalize: 3.0.0
+      json-canonicalize: 3.0.1
+    transitivePeerDependencies:
+      - react-native-get-random-values
+
+  '@interop/did-method-webvh@5.24.0(@interop/data-integrity-core@8.16.0)':
+    dependencies:
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/mldsa-multikey': 2.4.0
+      '@interop/mldsa-signature': 2.0.2
+      '@noble/curves': 2.5.0
+      '@noble/hashes': 2.5.0
+      '@scure/base': 2.5.1
+      json-canonicalize: 3.0.1
+    transitivePeerDependencies:
+      - react-native-get-random-values
 
   '@interop/did-web-resolver@6.5.1':
     dependencies:
       '@interop/bnid': 6.0.2
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.16.0)
       '@interop/http-client': 1.0.6
       did-context: 3.1.1
     transitivePeerDependencies:
@@ -2270,17 +2292,17 @@ snapshots:
 
   '@interop/ecdsa-multikey@2.4.2':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@scure/base': 2.5.1
 
   '@interop/ecdsa-multikey@3.1.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@scure/base': 2.5.1
 
   '@interop/ecdsa-signature@2.1.0(@interop/jsonld-signatures@11.9.0)':
     dependencies:
-      '@interop/data-integrity-proof': 3.6.0
+      '@interop/data-integrity-proof': 3.6.1
       '@interop/ecdsa-multikey': 3.1.0
       '@interop/jsonld': 9.0.3
       '@noble/hashes': 2.5.0
@@ -2291,8 +2313,8 @@ snapshots:
 
   '@interop/ed25519-signature@7.4.0(@interop/jsonld-signatures@11.9.0)':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/data-integrity-proof': 3.6.0
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/data-integrity-proof': 3.6.1
       '@interop/ed25519-verification-key': 8.3.0
       '@interop/jsonld': 9.0.3
       canonicalize: 3.0.0
@@ -2305,14 +2327,14 @@ snapshots:
 
   '@interop/ed25519-verification-key@8.3.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@noble/ed25519': 3.3.0
       '@noble/hashes': 2.5.0
       '@scure/base': 2.5.1
 
   '@interop/edv-client@17.9.5':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/http-client': 1.0.6
       '@interop/http-signature-zcap-invoke': 6.3.0
       '@interop/lru-memoize': 4.0.3
@@ -2326,8 +2348,8 @@ snapshots:
 
   '@interop/ezcap@7.9.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/data-integrity-proof': 3.6.0
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/data-integrity-proof': 3.6.1
       '@interop/ecdsa-signature': 2.1.0(@interop/jsonld-signatures@11.9.0)
       '@interop/http-client': 1.0.6
       '@interop/http-signature-zcap-invoke': 6.3.0
@@ -2349,7 +2371,7 @@ snapshots:
 
   '@interop/http-signature-zcap-invoke@6.3.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/http-digest-header': 3.2.0
       '@interop/http-signature-header': 5.0.3
       pako: 2.2.0
@@ -2359,7 +2381,7 @@ snapshots:
   '@interop/jsonld-signatures@11.9.0':
     dependencies:
       '@digitalbazaar/security-context': 1.0.1
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/jsonld': 9.0.3
       fast-text-encoding: 1.0.6
       rdf-canonize: 5.0.0
@@ -2378,7 +2400,7 @@ snapshots:
 
   '@interop/minimal-cipher@7.11.1':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/ecdsa-multikey': 2.4.2
       '@noble/ciphers': 2.5.0
       '@noble/curves': 2.5.0
@@ -2388,34 +2410,33 @@ snapshots:
 
   '@interop/mldsa-multikey@2.4.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@noble/hashes': 2.5.0
       '@noble/post-quantum': 0.8.0
       '@scure/base': 2.5.1
 
-  '@interop/mldsa-signature@2.0.0':
+  '@interop/mldsa-signature@2.0.2':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/data-integrity-proof': 3.6.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/mldsa-multikey': 2.4.0
       '@noble/hashes': 2.5.0
       '@scure/base': 2.5.1
-      canonicalize: 3.0.0
+      json-canonicalize: 3.0.1
     transitivePeerDependencies:
       - react-native-get-random-values
 
   '@interop/pws-client@0.113.0(@interop/jsonld-signatures@11.9.0)':
     dependencies:
       '@interop/capability-agent': 0.2.2
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/did-method-webvh': 5.22.1(@interop/data-integrity-core@8.15.0)
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/did-method-webvh': 5.24.0(@interop/data-integrity-core@8.16.0)
       '@interop/ed25519-signature': 7.4.0(@interop/jsonld-signatures@11.9.0)
       '@interop/edv-client': 17.9.5
       '@interop/ezcap': 7.9.0
       '@interop/http-client': 1.0.6
       '@interop/minimal-cipher': 7.11.1
       '@interop/storage-core': 0.48.0
-      '@interop/vh-resource-log': 0.11.0(@interop/data-integrity-core@8.15.0)(@interop/storage-core@0.48.0)
+      '@interop/vh-resource-log': 0.11.0(@interop/data-integrity-core@8.16.0)(@interop/storage-core@0.48.0)
       '@interop/x25519-key-agreement-key': 5.5.0
       '@interop/zcap': 12.3.1
       '@noble/hashes': 2.5.0
@@ -2426,7 +2447,7 @@ snapshots:
       - expo-crypto
       - react-native-get-random-values
 
-  '@interop/security-document-loader@10.1.6':
+  '@interop/security-document-loader@10.1.7':
     dependencies:
       '@digitalbazaar/data-integrity-context': 2.0.1
       '@digitalbazaar/multikey-context': 2.0.1
@@ -2435,11 +2456,11 @@ snapshots:
       '@digitalbazaar/zcap-context': 2.0.1
       '@digitalcredentials/credentials-v2-context': 1.0.0
       '@digitalcredentials/open-badges-context': 3.0.0
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.16.0)
       '@interop/did-method-key': 7.6.0
       '@interop/did-web-resolver': 6.5.1
-      '@interop/ecdsa-multikey': 2.4.2
+      '@interop/ecdsa-multikey': 3.1.0
       '@interop/ed25519-verification-key': 8.3.0
       '@interop/http-client': 1.0.6
       aes-key-wrapping-2019-context: 1.0.3
@@ -2457,38 +2478,40 @@ snapshots:
 
   '@interop/storage-core@0.48.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
 
   '@interop/vc-bitstring-status-list@3.4.1':
     dependencies:
       '@digitalbazaar/bitstring': 3.1.0
       '@digitalbazaar/credentials-context': 3.2.0
       '@digitalbazaar/vc-bitstring-status-list-context': 1.1.0
-      '@interop/vc': 11.1.2
+      '@interop/vc': 11.1.3
 
-  '@interop/vc@11.1.2':
+  '@interop/vc@11.1.3':
     dependencies:
       '@digitalcredentials/credentials-v2-context': 1.0.0
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/jsonld': 9.0.3
       '@interop/jsonld-signatures': 11.9.0
       credentials-context: 2.0.0
 
-  '@interop/verifier-core@4.1.2(@interop/data-integrity-core@8.15.0)':
+  '@interop/verifier-core@4.2.0(@interop/data-integrity-core@8.16.0)':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/data-integrity-proof': 3.6.0
-      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.15.0)
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/data-integrity-proof': 3.6.1
+      '@interop/did-io': 4.3.0(@interop/data-integrity-core@8.16.0)
       '@interop/did-method-key': 7.6.0
-      '@interop/did-method-webvh': 5.22.1(@interop/data-integrity-core@8.15.0)
+      '@interop/did-method-webvh': 5.23.0(@interop/data-integrity-core@8.16.0)
       '@interop/did-web-resolver': 6.5.1
-      '@interop/ecdsa-multikey': 2.4.2
+      '@interop/ecdsa-multikey': 3.1.0
       '@interop/ecdsa-signature': 2.1.0(@interop/jsonld-signatures@11.9.0)
       '@interop/ed25519-signature': 7.4.0(@interop/jsonld-signatures@11.9.0)
       '@interop/ed25519-verification-key': 8.3.0
       '@interop/jsonld-signatures': 11.9.0
-      '@interop/security-document-loader': 10.1.6
-      '@interop/vc': 11.1.2
+      '@interop/mldsa-multikey': 2.4.0
+      '@interop/mldsa-signature': 2.0.2
+      '@interop/security-document-loader': 10.1.7
+      '@interop/vc': 11.1.3
       '@interop/vc-bitstring-status-list': 3.4.1
       '@scure/base': 2.5.1
       ajv: 8.20.0
@@ -2498,25 +2521,26 @@ snapshots:
     transitivePeerDependencies:
       - react-native-get-random-values
 
-  '@interop/vh-resource-log@0.11.0(@interop/data-integrity-core@8.15.0)(@interop/storage-core@0.48.0)':
+  '@interop/vh-resource-log@0.11.0(@interop/data-integrity-core@8.16.0)(@interop/storage-core@0.48.0)':
     dependencies:
-      '@interop/did-method-webvh': 5.22.1(@interop/data-integrity-core@8.15.0)
+      '@interop/did-method-webvh': 5.24.0(@interop/data-integrity-core@8.16.0)
       '@interop/storage-core': 0.48.0
     transitivePeerDependencies:
       - '@interop/data-integrity-core'
+      - react-native-get-random-values
 
   '@interop/wallet-core@0.115.0(@interop/jsonld-signatures@11.9.0)(@interop/pws-client@0.113.0(@interop/jsonld-signatures@11.9.0))(@interop/storage-core@0.48.0)':
     dependencies:
       '@interop/capability-agent': 0.2.2
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/data-integrity-proof': 3.6.0
-      '@interop/did-method-webvh': 5.22.1(@interop/data-integrity-core@8.15.0)
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/data-integrity-proof': 3.6.1
+      '@interop/did-method-webvh': 5.24.0(@interop/data-integrity-core@8.16.0)
       '@interop/ed25519-signature': 7.4.0(@interop/jsonld-signatures@11.9.0)
       '@interop/ed25519-verification-key': 8.3.0
       '@interop/ezcap': 7.9.0
       '@interop/pws-client': 0.113.0(@interop/jsonld-signatures@11.9.0)
       '@interop/social-core': 0.8.1
-      '@interop/vh-resource-log': 0.11.0(@interop/data-integrity-core@8.15.0)(@interop/storage-core@0.48.0)
+      '@interop/vh-resource-log': 0.11.0(@interop/data-integrity-core@8.16.0)(@interop/storage-core@0.48.0)
       '@interop/x25519-key-agreement-key': 5.5.0
       '@noble/ciphers': 2.5.0
       '@noble/hashes': 2.5.0
@@ -2531,34 +2555,28 @@ snapshots:
   '@interop/wallet-request@0.7.0(@interop/pws-client@0.113.0(@interop/jsonld-signatures@11.9.0))':
     dependencies:
       '@interop/capability-agent': 0.2.2
-      '@interop/data-integrity-core': 8.15.0
-      '@interop/data-integrity-proof': 3.6.0
+      '@interop/data-integrity-core': 8.16.0
+      '@interop/data-integrity-proof': 3.6.1
       '@interop/ed25519-signature': 7.4.0(@interop/jsonld-signatures@11.9.0)
       '@interop/jsonld-signatures': 11.9.0
       '@interop/pws-client': 0.113.0(@interop/jsonld-signatures@11.9.0)
-      '@interop/security-document-loader': 10.1.6
-      '@interop/vc': 11.1.2
+      '@interop/security-document-loader': 10.1.7
+      '@interop/vc': 11.1.3
       '@scure/base': 2.5.1
       byoe-context: 0.5.0
     transitivePeerDependencies:
       - react-native-get-random-values
 
-  '@interop/x25519-key-agreement-key@5.4.3':
-    dependencies:
-      '@interop/data-integrity-core': 8.15.0
-      '@noble/curves': 2.5.0
-      '@scure/base': 2.5.1
-
   '@interop/x25519-key-agreement-key@5.5.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@noble/curves': 2.5.0
       '@scure/base': 2.5.1
 
   '@interop/zcap@12.3.1':
     dependencies:
       '@digitalbazaar/zcap-context': 2.0.1
-      '@interop/data-integrity-core': 8.15.0
+      '@interop/data-integrity-core': 8.16.0
       '@interop/jsonld-signatures': 11.9.0
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
@@ -3323,6 +3341,8 @@ snapshots:
   jsesc@3.1.0: {}
 
   json-canonicalize@3.0.0: {}
+
+  json-canonicalize@3.0.1: {}
 
   json-schema-traverse@0.4.1: {}
 

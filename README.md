@@ -1438,8 +1438,8 @@ suite of another parameter set is rejected:
 
 These suites canonicalize with JCS, so the credential is signed as plain JSON.
 `vc issue` checks the credential as JSON-LD before signing. A `@context` that
-cannot be loaded, or a term that no context defines, is rejected. `vc verify`
-does not verify these proofs yet.
+cannot be loaded, or a term that no context defines, is rejected. ML-DSA
+credentials round-trip through `vc verify`.
 
 A saved `did:peer` DID (see `did create peer --save`) issues the same way. Pass
 `--did` as the long form, the short form (`did:peer:4zQm...`), or a handle. The
