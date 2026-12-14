@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { resolveDIDFromLog } from '@interop/did-method-webvh'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import { makeDidCommand, parseDidLog } from './did.js'
+import { carriedMethods } from './did/replace-key.js'
 import { makeKeyCommand } from './key.js'
 import { decodeSecretKeySeed } from '@digitalcredentials/bnid'
 import { generateX25519Key } from '../keys/x25519.js'
@@ -4367,5 +4368,56 @@ describe('di did', () => {
         errors.join('\n')
       )
     })
+  })
+})
+
+describe('carriedMethods', () => {
+  const did = 'did:webvh:QmExample:example.com'
+  const method = {
+    id: `${did}#key-1`,
+    type: 'Multikey',
+    controller: did,
+    publicKeyMultibase: 'z6MkexampleKey1'
+  }
+
+  it('carries a listed method with its relationships', () => {
+    const carried = carriedMethods({
+      doc: {
+        id: did,
+        verificationMethod: [method],
+        authentication: [method.id],
+        assertionMethod: ['#key-1']
+      }
+    })
+    assert.deepEqual(carried, [
+      { ...method, purpose: ['authentication', 'assertionMethod'] }
+    ])
+  })
+
+  it('refuses a relationship reference to an unlisted key', () => {
+    assert.throws(
+      () =>
+        carriedMethods({
+          doc: {
+            id: did,
+            verificationMethod: [method],
+            authentication: [method.id],
+            assertionMethod: [method.id, 'did:key:z6MkExternal#ext']
+          }
+        }),
+      /assertionMethod relationship .* references did:key:z6MkExternal#ext/
+    )
+  })
+
+  it('refuses a method embedded in a relationship', () => {
+    const doc = {
+      id: did,
+      verificationMethod: [method],
+      authentication: [method.id, { ...method, id: `${did}#embedded` }]
+    }
+    assert.throws(
+      () => carriedMethods({ doc: doc as never }),
+      /authentication relationship .* references an embedded method/
+    )
   })
 })

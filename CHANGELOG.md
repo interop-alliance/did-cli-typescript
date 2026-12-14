@@ -52,6 +52,15 @@
   several verification methods. `--vm-id` names the method to act on, and the
   others are carried over unchanged.
 
+### Fixed
+
+- `did webvh replace-key`, `did webvh set-purpose` and `did add-key` refuse a
+  document whose verification relationships reference a key outside
+  `verificationMethod`. Such a reference was dropped from the new log entry
+  without an error.
+- `did add-key` reads the keys file again right before it saves the new key, so
+  a key saved by another run in the meantime keeps its secret.
+
 ## 0.19.0 - 2026-12-14
 
 ### Changed

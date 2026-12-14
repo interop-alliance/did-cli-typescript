@@ -22,6 +22,14 @@ import {
 } from './create.js'
 import { isLogBackedDid, runWebvhDocumentUpdate } from './webvh-update.js'
 
+const VERIFICATION_RELATIONSHIPS = [
+  'authentication',
+  'assertionMethod',
+  'keyAgreement',
+  'capabilityDelegation',
+  'capabilityInvocation'
+] as const
+
 /**
  * The verification relationships that reference a verification method, by
  * full id or by its bare `#fragment`.
@@ -40,13 +48,7 @@ export function purposesOf({
 }): DataIntegrityProofPurpose[] {
   const fragment = vmId.slice(vmId.indexOf('#'))
   const purposes: DataIntegrityProofPurpose[] = []
-  for (const relationship of [
-    'authentication',
-    'assertionMethod',
-    'keyAgreement',
-    'capabilityDelegation',
-    'capabilityInvocation'
-  ] as const) {
+  for (const relationship of VERIFICATION_RELATIONSHIPS) {
     const references = (doc[relationship] ?? []).some(
       id => id === vmId || id === fragment
     )
@@ -141,7 +143,28 @@ export function carriedMethods({
   replace?: { id: string; with: VerificationMethod }
 }): VerificationMethod[] {
   const carried: VerificationMethod[] = []
-  for (const method of doc.verificationMethod ?? []) {
+  const methods = doc.verificationMethod ?? []
+  // The library rebuilds every relationship from the listed methods, so an
+  // entry that names no listed method would be dropped from the new entry.
+  for (const relationship of VERIFICATION_RELATIONSHIPS) {
+    for (const entry of (doc[relationship] ?? []) as unknown[]) {
+      const listed = methods.some(
+        method =>
+          method.id !== undefined &&
+          (entry === method.id ||
+            entry === method.id.slice(method.id.indexOf('#')))
+      )
+      if (!listed) {
+        const label = typeof entry === 'string' ? entry : 'an embedded method'
+        throw new Error(
+          `The ${relationship} relationship of the document references ` +
+            `${label}, which is not one of its listed verification ` +
+            'methods, so it cannot be carried into a new log entry unchanged.'
+        )
+      }
+    }
+  }
+  for (const method of methods) {
     if (!method.id) {
       throw new Error('A verification method of the document has no id.')
     }
