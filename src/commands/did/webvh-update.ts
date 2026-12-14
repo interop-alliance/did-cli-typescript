@@ -1148,6 +1148,25 @@ export async function runRotateKeys(options: {
       )
       return 1
     }
+    // One seed derives the same update key every time. Rotating to a key the
+    // log has already published protects nothing, since whoever holds that
+    // key can sign the next entry. Every entry of the log is searched, so a
+    // key that an earlier rotation retired is refused as well. A staged key
+    // is checked against the keys this entry reveals too. A fresh active key
+    // is itself one of those.
+    const publishedKeys = [
+      ...log.flatMap(entry => entry.parameters.updateKeys ?? []),
+      ...(newStaged ? newUpdateKeys : [])
+    ]
+    if (publishedKeys.includes(seededKey.publicKeyMultibase)) {
+      console.error(
+        'The update key derived from SECRET_KEY_SEED is already an update ' +
+          'key of this DID, or was one in an earlier log entry. Rotating ' +
+          'to it again would bring back a published key. Set a different ' +
+          'seed or omit --with-seed.'
+      )
+      return 1
+    }
   }
   // Only a did:webvh 1.1 log may list or reveal an ML-DSA update key, so an
   // entry that introduces one, or commits to one, raises the method version.
