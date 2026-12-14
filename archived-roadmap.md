@@ -181,14 +181,14 @@ upstream composes queries but does not define this CLI's request shape.
         `AuthorizationCapabilityQuery` entry: a
         `https://w3id.org/byoe#public-collection` descriptor named by
         `--collection` (default `web`), `--action` (default `GET HEAD PUT
-    POST`), `--reason`, and `controller` set to the agent's did:key.
+POST`), `--reason`, and `controller` set to the agent's did:key.
         `referenceId` is omitted: it is optional in
         `ICapabilityQueryDetail`, and no consumer reads it back (grants
         correlate positionally by `invocationTarget`)
   - [x] The key is minted inside the command, not passed in. `--save
-    --handle <name>` persists the key and the received zcaps under one
+--handle <name>` persists the key and the received zcaps under one
         handle, and is required for the demo path: `di was put
-    --capability` resolves its signer out of the local key store, so a
+--capability` resolves its signer out of the local key store, so a
         key held only for the run cannot sign the write that follows.
         `--save` defaults on (with `--no-save` to decline), rather than
         performing the first write in-process. The agent's context never
@@ -267,8 +267,8 @@ optional, and CLI-14 carries it on its own schedule.
 - acceptance:
   - [x] A skill in this repo that walks an agent through the demo: draft
         `index.html`, `di was request-grant --wallet <url> --save --handle
-    agent`, tell the user to approve in the wallet, `di was put
-    <space>/web/index.html --capability agent --content-type text/html`,
+agent`, tell the user to approve in the wallet, `di was put
+<space>/web/index.html --capability agent --content-type text/html`,
         print the public URL
   - [x] The skill states the persistence choice (`--save` or not) and never
         asks the agent to print or read key material
@@ -726,3 +726,40 @@ A first look found little exposure. The CLI has no deactivate command, reads
 neither `ttl` nor `witness.threshold` from metadata, and `create` already
 parses `--witness-threshold` to an integer. A future `did webvh deactivate`
 command must stop pre-rotation with its own log entry before it deactivates.
+
+### CLI-38: ML-DSA update keys for did:vh
+
+- status: done
+- done: 2026-12-14
+- priority: medium
+- labels: ml-dsa, did, vh
+- acceptance:
+  - [x] `did create vh --update-key-type ml-dsa-44|ml-dsa-65|ml-dsa-87` creates
+        a did:vh whose log entries carry an ML-DSA proof, and the stored log
+        resolves
+  - [x] `did vh rotate-keys --update-key-type` accepts the ML-DSA types, for
+        pre-rotation and ordinary DIDs, and can move an Ed25519 did:vh to an
+        ML-DSA update key
+  - [x] The document update commands (`add-key`, `replace-key`, `set-purpose`,
+        the service edits) append entries signed by an ML-DSA update key
+  - [x] The update key honours `SECRET_KEY_SEED`, as it does for did:webvh
+  - [x] The `mldsaUpdateKeys` flag in `LOG_METHODS` and
+        `DID_VH_UPDATE_KEY_TYPE_ERROR` (`src/commands/did/webvh-update.ts`) are
+        deleted, along with the test that expects the refusal
+  - [x] The did:vh cases are added to the update key tests in
+        `src/commands/did-mldsa.test.ts`
+  - [x] README and CHANGELOG no longer say did:vh is limited to Ed25519 update
+        keys
+
+discovered-from: CLI-36. That item limited ML-DSA update keys to did:webvh and
+had the CLI refuse them for did:vh. The refusal was an oversight.
+`@interop/did-method-webvh` permits ML-DSA-44, ML-DSA-65 and ML-DSA-87 update
+keys under did:vh 1.0, so the work is expected to be CLI-only. Confirm that the
+published version of the library carries that rule before starting.
+
+did:webvh raises a 1.0 log to 1.1 when an ML-DSA key is introduced. did:vh has
+a single method version, so that step has no did:vh counterpart.
+
+This item deletes the flag and the error that the fifth checklist item of
+CLI-37 proposes to read from the library. Whichever lands second drops that
+checklist item.

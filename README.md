@@ -782,8 +782,8 @@ that type.
 
 A new `did:webvh` log is written under method version `did:webvh:1.1`, which
 permits ML-DSA update keys. That version follows an open specification pull
-request and may still change. `did:vh` permits Ed25519 update keys only, so it
-rejects any other `--update-key-type`.
+request and may still change. `did:vh` has a single method version, which
+permits the same update key types.
 
 The verification method id fragment of an ML-DSA key is always the short
 `zQm...` id of the key, so `--vm-id-fragment` is rejected for it.
@@ -974,7 +974,7 @@ Flags:
   generates: `ed25519`, `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`. Without it,
   the new key keeps the type of the key it follows. An ML-DSA type raises a
   `did:webvh:1.0` log to `did:webvh:1.1` in the same entry. Rejected when the
-  rotation generates no key, and for a `did:vh` with any type but `ed25519`.
+  rotation generates no key.
   Once an ML-DSA key signs an entry, every later entry needs an ML-DSA
   signature, so the DID cannot move back to `ed25519`.
 - `--keep-old-key` -- retain the retired update key's secret in the sidecar

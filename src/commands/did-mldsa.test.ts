@@ -634,396 +634,377 @@ describe('di did with ML-DSA keys', () => {
     })
   }
 
-  describe('did:webvh update keys', () => {
-    const DID_DIR = 'webvh'
+  for (const method of ['webvh', 'vh'] as const) {
+    describe(`did:${method} update keys`, () => {
+      const DID_DIR = method
+      // The method version `did create` writes a new log under.
+      const METHOD_VERSION = method === 'webvh' ? 'did:webvh:1.1' : 'did:vh:1.0'
 
-    async function createWebvh(...extraArgs: string[]): Promise<any> {
-      return runDid(
-        'create',
-        'webvh',
-        '--url',
-        'https://example.com',
-        '--save',
-        ...extraArgs
-      )
-    }
+      async function createLogDid(...extraArgs: string[]): Promise<any> {
+        const url = method === 'webvh' ? ['--url', 'https://example.com'] : []
+        return runDid('create', method, ...url, '--save', ...extraArgs)
+      }
 
-    async function storedLog(did: string): Promise<any[]> {
-      const text = await readFile(
-        join(didsDir, DID_DIR, `${did}.jsonl`),
-        'utf8'
-      )
-      return text
-        .trim()
-        .split('\n')
-        .map(line => JSON.parse(line))
-    }
-
-    async function storedUpdateKeys(did: string): Promise<any> {
-      return JSON.parse(
-        await readFile(
-          join(didsDir, DID_DIR, `${did}.update-keys.json`),
+      async function storedLog(did: string): Promise<any[]> {
+        const text = await readFile(
+          join(didsDir, DID_DIR, `${did}.jsonl`),
           'utf8'
         )
-      )
-    }
+        return text
+          .trim()
+          .split('\n')
+          .map(line => JSON.parse(line))
+      }
 
-    /**
-     * Run a command that appends a log entry, failing the test on an error
-     * exit, and check that the stored log still verifies.
-     */
-    async function update(did: string, ...args: string[]): Promise<any> {
-      errors = []
-      const output = await runDid(...args, '--yes', '--offline')
-      assert.equal(exitCode, undefined, errors.join('\n'))
-      const shown = await runDid('show', did)
-      assert.equal(exitCode, undefined, errors.join('\n'))
-      assert.equal(shown.id, did)
-      return output
-    }
+      async function storedUpdateKeys(did: string): Promise<any> {
+        return JSON.parse(
+          await readFile(
+            join(didsDir, DID_DIR, `${did}.update-keys.json`),
+            'utf8'
+          )
+        )
+      }
 
-    const updateKeyTypes = [
-      { type: 'ml-dsa-44', header: 'ukC', cryptosuite: 'mldsa44-jcs-2024' },
-      { type: 'ml-dsa-65', header: 'ukS', cryptosuite: 'mldsa65-jcs-2024' },
-      { type: 'ml-dsa-87', header: 'uki', cryptosuite: 'mldsa87-jcs-2024' }
-    ] as const
+      /**
+       * Run a command that appends a log entry, failing the test on an error
+       * exit, and check that the stored log still verifies.
+       */
+      async function update(did: string, ...args: string[]): Promise<any> {
+        errors = []
+        const output = await runDid(...args, '--yes', '--offline')
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        const shown = await runDid('show', did)
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        assert.equal(shown.id, did)
+        return output
+      }
 
-    for (const { type, header, cryptosuite } of updateKeyTypes) {
-      it(`creates and rotates with ${type} update keys`, async () => {
-        const { id } = await createWebvh('--update-key-type', type)
+      const updateKeyTypes = [
+        { type: 'ml-dsa-44', header: 'ukC', cryptosuite: 'mldsa44-jcs-2024' },
+        { type: 'ml-dsa-65', header: 'ukS', cryptosuite: 'mldsa65-jcs-2024' },
+        { type: 'ml-dsa-87', header: 'uki', cryptosuite: 'mldsa87-jcs-2024' }
+      ] as const
+
+      for (const { type, header, cryptosuite } of updateKeyTypes) {
+        it(`creates and rotates with ${type} update keys`, async () => {
+          const { id } = await createLogDid('--update-key-type', type)
+          assert.equal(exitCode, undefined, errors.join('\n'))
+          const [first] = await storedLog(id)
+          assert.equal(first.parameters.method, METHOD_VERSION)
+          assert.equal(first.parameters.updateKeys.length, 1)
+          const [activeKey] = first.parameters.updateKeys
+          assert.ok(activeKey.startsWith(header))
+          assert.equal(first.proof[0].cryptosuite, cryptosuite)
+          assert.equal(
+            first.proof[0].verificationMethod,
+            `did:key:${activeKey}#vm`
+          )
+
+          const created = await storedUpdateKeys(id)
+          assert.equal(created.active.publicKeyMultibase, activeKey)
+          assert.ok(created.active.secretSeedMultibase)
+          assert.equal(created.active.secretKeyMultibase, undefined)
+          assert.ok(created.staged.publicKeyMultibase.startsWith(header))
+          assert.ok(created.staged.secretSeedMultibase)
+          assert.deepEqual(first.parameters.nextKeyHashes, [
+            created.staged.nextKeyHash
+          ])
+          // The document key is still Ed25519.
+          const shown = await runDid('show', id)
+          assert.match(shown.verificationMethod[0].publicKeyMultibase, /^z6Mk/)
+
+          await update(id, method, 'rotate-keys', id)
+          const log = await storedLog(id)
+          assert.equal(log.length, 2)
+          assert.deepEqual(log[1].parameters.updateKeys, [
+            created.staged.publicKeyMultibase
+          ])
+          assert.equal(log[1].proof[0].cryptosuite, cryptosuite)
+          const rotated = await storedUpdateKeys(id)
+          assert.equal(
+            rotated.active.publicKeyMultibase,
+            created.staged.publicKeyMultibase
+          )
+          assert.ok(rotated.staged.publicKeyMultibase.startsWith(header))
+        })
+      }
+
+      it('writes the current method version with Ed25519 update keys by default', async () => {
+        const { id } = await createLogDid()
+        const [first] = await storedLog(id)
+        assert.equal(first.parameters.method, METHOD_VERSION)
+        assert.match(first.parameters.updateKeys[0], /^z6Mk/)
+        assert.equal(first.proof[0].cryptosuite, 'eddsa-jcs-2022')
+        const stored = await storedUpdateKeys(id)
+        assert.ok(stored.active.secretKeyMultibase)
+        assert.equal(stored.active.secretSeedMultibase, undefined)
+      })
+
+      it('--with-seed derives the update key that `key create` derives', async () => {
+        process.env.SECRET_KEY_SEED = SEED
+        const { id, secretKeySeed } = await createLogDid(
+          '--update-key-type',
+          'ml-dsa-44',
+          '--with-seed'
+        )
+        assert.equal(secretKeySeed, SEED)
+        const [first] = await storedLog(id)
+        logs = []
+        await makeKeyCommand().parseAsync(['create', '--type', 'ml-dsa-44'], {
+          from: 'user'
+        })
+        const key = JSON.parse(logs.join('\n'))
+        assert.deepEqual(first.parameters.updateKeys, [key.publicKeyMultibase])
+      })
+
+      it('a seeded document key of the update key type stays random', async () => {
+        process.env.SECRET_KEY_SEED = SEED
+        const { id, didDocument } = await createLogDid(
+          '--type',
+          'ml-dsa-44',
+          '--update-key-type',
+          'ml-dsa-44'
+        )
         assert.equal(exitCode, undefined, errors.join('\n'))
         const [first] = await storedLog(id)
-        assert.equal(first.parameters.method, 'did:webvh:1.1')
-        assert.equal(first.parameters.updateKeys.length, 1)
-        const [activeKey] = first.parameters.updateKeys
-        assert.ok(activeKey.startsWith(header))
-        assert.equal(first.proof[0].cryptosuite, cryptosuite)
-        assert.equal(
-          first.proof[0].verificationMethod,
-          `did:key:${activeKey}#vm`
+        const [docMethod] = didDocument.verificationMethod
+        assert.match(docMethod.publicKeyMultibase, /^ukC/)
+        assert.ok(
+          !first.parameters.updateKeys.includes(docMethod.publicKeyMultibase)
         )
+      })
 
-        const created = await storedUpdateKeys(id)
-        assert.equal(created.active.publicKeyMultibase, activeKey)
-        assert.ok(created.active.secretSeedMultibase)
-        assert.equal(created.active.secretKeyMultibase, undefined)
-        assert.ok(created.staged.publicKeyMultibase.startsWith(header))
-        assert.ok(created.staged.secretSeedMultibase)
-        assert.deepEqual(first.parameters.nextKeyHashes, [
-          created.staged.nextKeyHash
-        ])
-        // The document key is still Ed25519.
-        const shown = await runDid('show', id)
-        assert.match(shown.verificationMethod[0].publicKeyMultibase, /^z6Mk/)
+      it('a seeded document key of another type than the update key is derived', async () => {
+        process.env.SECRET_KEY_SEED = SEED
+        const { didDocument } = await createLogDid(
+          '--type',
+          'ml-dsa-65',
+          '--update-key-type',
+          'ml-dsa-44'
+        )
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        logs = []
+        await makeKeyCommand().parseAsync(['create', '--type', 'ml-dsa-65'], {
+          from: 'user'
+        })
+        const key = JSON.parse(logs.join('\n'))
+        assert.equal(
+          didDocument.verificationMethod[0].publicKeyMultibase,
+          key.publicKeyMultibase
+        )
+      })
 
-        await update(id, 'webvh', 'rotate-keys', id)
+      it('document updates sign with the ML-DSA update key', async () => {
+        const { id } = await createLogDid('--update-key-type', 'ml-dsa-65')
+        await update(id, 'add-key', id, '--type', 'ml-dsa-44')
+        await update(
+          id,
+          'add-service',
+          id,
+          '--id',
+          'files',
+          '--type',
+          'LinkedDomains',
+          '--endpoint',
+          'https://example.com'
+        )
         const log = await storedLog(id)
-        assert.equal(log.length, 2)
-        assert.deepEqual(log[1].parameters.updateKeys, [
-          created.staged.publicKeyMultibase
-        ])
-        assert.equal(log[1].proof[0].cryptosuite, cryptosuite)
-        const rotated = await storedUpdateKeys(id)
-        assert.equal(
-          rotated.active.publicKeyMultibase,
-          created.staged.publicKeyMultibase
+        assert.equal(log.length, 3)
+        for (const entry of log) {
+          assert.equal(entry.proof[0].cryptosuite, 'mldsa65-jcs-2024')
+        }
+        // The key staged by a document update keeps the ML-DSA type.
+        const stored = await storedUpdateKeys(id)
+        assert.ok(stored.active.publicKeyMultibase.startsWith('ukS'))
+        assert.ok(stored.staged.publicKeyMultibase.startsWith('ukS'))
+        assert.ok(stored.staged.secretSeedMultibase)
+      })
+
+      it('rotate-keys --update-key-type moves a pre-rotation DID to ML-DSA', async () => {
+        const { id } = await createLogDid()
+        await update(
+          id,
+          method,
+          'rotate-keys',
+          id,
+          '--update-key-type',
+          'ml-dsa-44'
         )
-        assert.ok(rotated.staged.publicKeyMultibase.startsWith(header))
+        // The Ed25519 key staged at creation signs this entry and commits to
+        // an ML-DSA key.
+        let log = await storedLog(id)
+        assert.equal(log[1].proof[0].cryptosuite, 'eddsa-jcs-2022')
+        const staged = (await storedUpdateKeys(id)).staged
+        assert.ok(staged.publicKeyMultibase.startsWith('ukC'))
+
+        await update(id, method, 'rotate-keys', id)
+        log = await storedLog(id)
+        assert.deepEqual(log[2].parameters.updateKeys, [
+          staged.publicKeyMultibase
+        ])
+        assert.equal(log[2].proof[0].cryptosuite, 'mldsa44-jcs-2024')
+        assert.ok(
+          (await storedUpdateKeys(id)).staged.publicKeyMultibase.startsWith(
+            'ukC'
+          )
+        )
       })
-    }
 
-    it('writes did:webvh 1.1 with Ed25519 update keys by default', async () => {
-      const { id } = await createWebvh()
-      const [first] = await storedLog(id)
-      assert.equal(first.parameters.method, 'did:webvh:1.1')
-      assert.match(first.parameters.updateKeys[0], /^z6Mk/)
-      assert.equal(first.proof[0].cryptosuite, 'eddsa-jcs-2022')
-      const stored = await storedUpdateKeys(id)
-      assert.ok(stored.active.secretKeyMultibase)
-      assert.equal(stored.active.secretSeedMultibase, undefined)
-    })
+      it('rotate-keys --update-key-type moves an ordinary DID to ML-DSA', async () => {
+        const { id } = await createLogDid('--no-prerotation')
+        await update(
+          id,
+          method,
+          'rotate-keys',
+          id,
+          '--update-key-type',
+          'ml-dsa-87'
+        )
+        let log = await storedLog(id)
+        assert.equal(log[1].proof[0].cryptosuite, 'eddsa-jcs-2022')
+        assert.equal(log[1].parameters.updateKeys.length, 1)
+        assert.ok(log[1].parameters.updateKeys[0].startsWith('uki'))
 
-    it('--with-seed derives the update key that `key create` derives', async () => {
-      process.env.SECRET_KEY_SEED = SEED
-      const { id, secretKeySeed } = await createWebvh(
-        '--update-key-type',
-        'ml-dsa-44',
-        '--with-seed'
-      )
-      assert.equal(secretKeySeed, SEED)
-      const [first] = await storedLog(id)
-      logs = []
-      await makeKeyCommand().parseAsync(['create', '--type', 'ml-dsa-44'], {
-        from: 'user'
+        // The next rotation keeps the type and is signed by the ML-DSA key.
+        await update(id, method, 'rotate-keys', id)
+        log = await storedLog(id)
+        assert.equal(log[2].proof[0].cryptosuite, 'mldsa87-jcs-2024')
+        assert.ok(log[2].parameters.updateKeys[0].startsWith('uki'))
       })
-      const key = JSON.parse(logs.join('\n'))
-      assert.deepEqual(first.parameters.updateKeys, [key.publicKeyMultibase])
-    })
 
-    it('a seeded document key of the update key type stays random', async () => {
-      process.env.SECRET_KEY_SEED = SEED
-      const { id, didDocument } = await createWebvh(
-        '--type',
-        'ml-dsa-44',
-        '--update-key-type',
-        'ml-dsa-44'
-      )
-      assert.equal(exitCode, undefined, errors.join('\n'))
-      const [first] = await storedLog(id)
-      const [docMethod] = didDocument.verificationMethod
-      assert.match(docMethod.publicKeyMultibase, /^ukC/)
-      assert.ok(
-        !first.parameters.updateKeys.includes(docMethod.publicKeyMultibase)
-      )
-    })
+      if (method === 'webvh') {
+        it('rotate-keys raises a did:webvh 1.0 log to 1.1 for an ML-DSA key', async () => {
+          // `did create` writes 1.1, so the 1.0 log comes from the library.
+          const updateKey = await generateUpdateKey({ type: 'ed25519' })
+          const created = await createDID({
+            address: 'https://example.com',
+            signer: makeWebvhSigner({ keyPair: updateKey }),
+            updateKeys: [updateKey.publicKeyMultibase],
+            verificationMethods: [
+              {
+                type: 'Multikey',
+                publicKeyMultibase: updateKey.publicKeyMultibase,
+                purpose: 'assertionMethod'
+              }
+            ]
+          })
+          const did = created.did
+          assert.equal(created.log[0].parameters.method, 'did:webvh:1.0')
+          await saveToDids({ method: 'webvh', did, data: created.doc })
+          await saveDidLog({ did, log: created.log })
+          await saveDidUpdateKeys({
+            did,
+            updateKeys: { active: await exportUpdateKey(updateKey) }
+          })
 
-    it('a seeded document key of another type than the update key is derived', async () => {
-      process.env.SECRET_KEY_SEED = SEED
-      const { didDocument } = await createWebvh(
-        '--type',
-        'ml-dsa-65',
-        '--update-key-type',
-        'ml-dsa-44'
-      )
-      assert.equal(exitCode, undefined, errors.join('\n'))
-      logs = []
-      await makeKeyCommand().parseAsync(['create', '--type', 'ml-dsa-65'], {
-        from: 'user'
-      })
-      const key = JSON.parse(logs.join('\n'))
-      assert.equal(
-        didDocument.verificationMethod[0].publicKeyMultibase,
-        key.publicKeyMultibase
-      )
-    })
-
-    it('document updates sign with the ML-DSA update key', async () => {
-      const { id } = await createWebvh('--update-key-type', 'ml-dsa-65')
-      await update(id, 'add-key', id, '--type', 'ml-dsa-44')
-      await update(
-        id,
-        'add-service',
-        id,
-        '--id',
-        'files',
-        '--type',
-        'LinkedDomains',
-        '--endpoint',
-        'https://example.com'
-      )
-      const log = await storedLog(id)
-      assert.equal(log.length, 3)
-      for (const entry of log) {
-        assert.equal(entry.proof[0].cryptosuite, 'mldsa65-jcs-2024')
+          await update(
+            did,
+            method,
+            'rotate-keys',
+            did,
+            '--update-key-type',
+            'ml-dsa-65'
+          )
+          const log = await storedLog(did)
+          assert.equal(log[1].parameters.method, 'did:webvh:1.1')
+          assert.ok(log[1].parameters.updateKeys[0].startsWith('ukS'))
+        })
       }
-      // The key staged by a document update keeps the ML-DSA type.
-      const stored = await storedUpdateKeys(id)
-      assert.ok(stored.active.publicKeyMultibase.startsWith('ukS'))
-      assert.ok(stored.staged.publicKeyMultibase.startsWith('ukS'))
-      assert.ok(stored.staged.secretSeedMultibase)
-    })
 
-    it('rotate-keys --update-key-type moves a pre-rotation DID to ML-DSA', async () => {
-      const { id } = await createWebvh()
-      await update(
-        id,
-        'webvh',
-        'rotate-keys',
-        id,
-        '--update-key-type',
-        'ml-dsa-44'
-      )
-      // The Ed25519 key staged at creation signs this entry and commits to
-      // an ML-DSA key.
-      let log = await storedLog(id)
-      assert.equal(log[1].proof[0].cryptosuite, 'eddsa-jcs-2022')
-      const staged = (await storedUpdateKeys(id)).staged
-      assert.ok(staged.publicKeyMultibase.startsWith('ukC'))
-
-      await update(id, 'webvh', 'rotate-keys', id)
-      log = await storedLog(id)
-      assert.deepEqual(log[2].parameters.updateKeys, [
-        staged.publicKeyMultibase
-      ])
-      assert.equal(log[2].proof[0].cryptosuite, 'mldsa44-jcs-2024')
-      assert.ok(
-        (await storedUpdateKeys(id)).staged.publicKeyMultibase.startsWith('ukC')
-      )
-    })
-
-    it('rotate-keys --update-key-type moves an ordinary DID to ML-DSA', async () => {
-      const { id } = await createWebvh('--no-prerotation')
-      await update(
-        id,
-        'webvh',
-        'rotate-keys',
-        id,
-        '--update-key-type',
-        'ml-dsa-87'
-      )
-      let log = await storedLog(id)
-      assert.equal(log[1].proof[0].cryptosuite, 'eddsa-jcs-2022')
-      assert.equal(log[1].parameters.updateKeys.length, 1)
-      assert.ok(log[1].parameters.updateKeys[0].startsWith('uki'))
-
-      // The next rotation keeps the type and is signed by the ML-DSA key.
-      await update(id, 'webvh', 'rotate-keys', id)
-      log = await storedLog(id)
-      assert.equal(log[2].proof[0].cryptosuite, 'mldsa87-jcs-2024')
-      assert.ok(log[2].parameters.updateKeys[0].startsWith('uki'))
-    })
-
-    it('rotate-keys raises a did:webvh 1.0 log to 1.1 for an ML-DSA key', async () => {
-      // `did create` writes 1.1, so the 1.0 log comes from the library.
-      const updateKey = await generateUpdateKey({ type: 'ed25519' })
-      const created = await createDID({
-        address: 'https://example.com',
-        signer: makeWebvhSigner({ keyPair: updateKey }),
-        updateKeys: [updateKey.publicKeyMultibase],
-        verificationMethods: [
-          {
-            type: 'Multikey',
-            publicKeyMultibase: updateKey.publicKeyMultibase,
-            purpose: 'assertionMethod'
-          }
-        ]
-      })
-      const did = created.did
-      assert.equal(created.log[0].parameters.method, 'did:webvh:1.0')
-      await saveToDids({ method: 'webvh', did, data: created.doc })
-      await saveDidLog({ did, log: created.log })
-      await saveDidUpdateKeys({
-        did,
-        updateKeys: { active: await exportUpdateKey(updateKey) }
+      it('rotate-keys refuses to stage an Ed25519 key once an ML-DSA key signs', async () => {
+        const { id } = await createLogDid('--update-key-type', 'ml-dsa-44')
+        errors = []
+        await runDid(
+          method,
+          'rotate-keys',
+          id,
+          '--update-key-type',
+          'ed25519',
+          '--yes',
+          '--offline'
+        )
+        assert.equal(exitCode, 1)
+        assert.match(errors[0], /Cannot stage an Ed25519 next update key/)
+        assert.equal((await storedLog(id)).length, 1)
       })
 
-      await update(
-        did,
-        'webvh',
-        'rotate-keys',
-        did,
-        '--update-key-type',
-        'ml-dsa-65'
-      )
-      const log = await storedLog(did)
-      assert.equal(log[1].parameters.method, 'did:webvh:1.1')
-      assert.ok(log[1].parameters.updateKeys[0].startsWith('ukS'))
-    })
+      it('add-key refuses a seed-derived key that is the staged update key', async () => {
+        const { id } = await createLogDid()
+        process.env.SECRET_KEY_SEED = SEED
+        // The staged next update key is now derived from the seed.
+        await update(id, method, 'rotate-keys', id, '--with-seed')
+        errors = []
+        await runDid('add-key', id, '--yes', '--offline')
+        assert.equal(exitCode, 1)
+        assert.match(errors[0], /or its staged next update key/)
+        assert.equal((await storedLog(id)).length, 2)
+      })
 
-    it('rotate-keys refuses to stage an Ed25519 key once an ML-DSA key signs', async () => {
-      const { id } = await createWebvh('--update-key-type', 'ml-dsa-44')
-      errors = []
-      await runDid(
-        'webvh',
-        'rotate-keys',
-        id,
-        '--update-key-type',
-        'ed25519',
-        '--yes',
-        '--offline'
-      )
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /Cannot stage an Ed25519 next update key/)
-      assert.equal((await storedLog(id)).length, 1)
-    })
+      it('rotate-keys --with-seed refuses to stage a seed-derived document key', async () => {
+        const { id } = await createLogDid()
+        process.env.SECRET_KEY_SEED = SEED
+        // The document now lists the key derived from the seed.
+        await update(id, 'add-key', id)
+        errors = []
+        await runDid(
+          method,
+          'rotate-keys',
+          id,
+          '--with-seed',
+          '--yes',
+          '--offline'
+        )
+        assert.equal(exitCode, 1)
+        assert.match(errors[0], /already a verification key in the document/)
+        assert.equal((await storedLog(id)).length, 2)
+      })
 
-    it('add-key refuses a seed-derived key that is the staged update key', async () => {
-      const { id } = await createWebvh()
-      process.env.SECRET_KEY_SEED = SEED
-      // The staged next update key is now derived from the seed.
-      await update(id, 'webvh', 'rotate-keys', id, '--with-seed')
-      errors = []
-      await runDid('add-key', id, '--yes', '--offline')
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /or its staged next update key/)
-      assert.equal((await storedLog(id)).length, 2)
-    })
+      it('rotate-keys --with-seed refuses a seed-derived document key as the active key', async () => {
+        const { id } = await createLogDid('--no-prerotation')
+        process.env.SECRET_KEY_SEED = SEED
+        await update(id, 'add-key', id)
+        errors = []
+        await runDid(
+          method,
+          'rotate-keys',
+          id,
+          '--with-seed',
+          '--yes',
+          '--offline'
+        )
+        assert.equal(exitCode, 1)
+        assert.match(errors[0], /already a verification key in the document/)
+        assert.equal((await storedLog(id)).length, 2)
+      })
 
-    it('rotate-keys --with-seed refuses to stage a seed-derived document key', async () => {
-      const { id } = await createWebvh()
-      process.env.SECRET_KEY_SEED = SEED
-      // The document now lists the key derived from the seed.
-      await update(id, 'add-key', id)
-      errors = []
-      await runDid(
-        'webvh',
-        'rotate-keys',
-        id,
-        '--with-seed',
-        '--yes',
-        '--offline'
-      )
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /already a verification key in the document/)
-      assert.equal((await storedLog(id)).length, 2)
-    })
+      it('rejects an unknown --update-key-type', async () => {
+        await createLogDid('--update-key-type', 'ecdsa')
+        assert.equal(exitCode, 1)
+        assert.match(errors[0], /Invalid --update-key-type "ecdsa"/)
+      })
 
-    it('rotate-keys --with-seed refuses a seed-derived document key as the active key', async () => {
-      const { id } = await createWebvh('--no-prerotation')
-      process.env.SECRET_KEY_SEED = SEED
-      await update(id, 'add-key', id)
-      errors = []
-      await runDid(
-        'webvh',
-        'rotate-keys',
-        id,
-        '--with-seed',
-        '--yes',
-        '--offline'
-      )
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /already a verification key in the document/)
-      assert.equal((await storedLog(id)).length, 2)
+      it('rejects --update-key-type for a rotation that generates no key', async () => {
+        const { id } = await createLogDid()
+        errors = []
+        await runDid(
+          method,
+          'rotate-keys',
+          id,
+          '--stop-prerotation',
+          '--update-key-type',
+          'ml-dsa-44',
+          '--yes',
+          '--offline'
+        )
+        assert.equal(exitCode, 1)
+        assert.match(errors[0], /--update-key-type has no effect/)
+      })
     })
+  }
 
-    it('rejects an unknown --update-key-type', async () => {
-      await createWebvh('--update-key-type', 'ecdsa')
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /Invalid --update-key-type "ecdsa"/)
-    })
-
-    it('rejects --update-key-type for a rotation that generates no key', async () => {
-      const { id } = await createWebvh()
-      errors = []
-      await runDid(
-        'webvh',
-        'rotate-keys',
-        id,
-        '--stop-prerotation',
-        '--update-key-type',
-        'ml-dsa-44',
-        '--yes',
-        '--offline'
-      )
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /--update-key-type has no effect/)
-    })
-
-    it('did:vh takes Ed25519 update keys only', async () => {
-      await runDid('create', 'vh', '--update-key-type', 'ml-dsa-44')
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /did:vh only supports --update-key-type ed25519/)
-
-      exitCode = undefined
-      const { id } = await runDid('create', 'vh', '--save')
-      assert.equal(exitCode, undefined, errors.join('\n'))
-      errors = []
-      await runDid(
-        'vh',
-        'rotate-keys',
-        id,
-        '--update-key-type',
-        'ml-dsa-44',
-        '--yes'
-      )
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /did:vh only supports --update-key-type ed25519/)
-    })
-
-    it('--update-key-type is rejected for did:key', async () => {
-      await runDid('create', 'key', '--update-key-type', 'ml-dsa-44')
-      assert.equal(exitCode, 1)
-      assert.match(errors[0], /--update-key-type is only supported for/)
-    })
+  it('--update-key-type is rejected for did:key', async () => {
+    await runDid('create', 'key', '--update-key-type', 'ml-dsa-44')
+    assert.equal(exitCode, 1)
+    assert.match(errors[0], /--update-key-type is only supported for/)
   })
 })

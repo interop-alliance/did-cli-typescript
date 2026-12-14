@@ -10,8 +10,8 @@
  * base58btc(multihash_sha2_256(sha256(utf8Bytes(pub))))` -- imported from
  * `@interop/did-method-webvh` rather than re-implemented here.
  *
- * An update key is Ed25519 or, under did:webvh 1.1, ML-DSA. Its stored record
- * holds the secret as the key's own Multikey export names it:
+ * An update key is Ed25519 or, under did:webvh 1.1 and did:vh, ML-DSA. Its
+ * stored record holds the secret as the key's own Multikey export names it:
  * `secretKeyMultibase` for Ed25519 and `secretSeedMultibase` for ML-DSA.
  */
 import { deriveNextKeyHash } from '@interop/did-method-webvh'

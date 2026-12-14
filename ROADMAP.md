@@ -158,6 +158,31 @@ did:webvh.
 
 ---
 
+### CLI-40: `rotate-keys --with-seed` can rotate to a key the log already lists
+
+- status: todo
+- priority: high
+- labels: did, webvh, vh, security
+- acceptance:
+  - [ ] `rotate-keys --with-seed` refuses a seed-derived key that is an update
+        key of the DID before the entry, or that the entry itself reveals
+  - [ ] The refusal leaves the log and the update keys file unchanged
+  - [ ] Tests cover the staged key, the revealed key and the ordinary
+        (no pre-rotation) replacement, for did:webvh and did:vh
+  - [ ] README and CHANGELOG describe the refusal
+
+discovered-from: CLI-38. The same `SECRET_KEY_SEED` derives the same update
+key every time. `did create --with-seed` makes that key the active update key.
+A later `rotate-keys --with-seed` under the same seed stages that key again as
+the next update key. The log then commits to a key it has already published,
+so whoever holds the old key can sign the next entry and pre-rotation protects
+nothing.
+
+`runRotateKeys` (`src/commands/did/webvh-update.ts`) already refuses a
+seed-derived key that the document lists. The same check should cover
+`meta.updateKeys` and the new `updateKeys`. It is a behavior change: a second
+seeded rotation under one seed exits 1 where it used to succeed.
+
 ## Agent storage demo (requesting side)
 
 The requesting half of the agent storage demo (freewallet FW-227, designed
@@ -263,10 +288,6 @@ the bump also takes 0.110.0 and 0.111.0.
   - [ ] `@interop/did-method-webvh` picks or reports the lowest method version
         that permits the supplied update keys. The CLI's own rule that raises
         a 1.0 log to 1.1 for an ML-DSA key is removed
-  - [ ] `@interop/did-method-webvh` exposes which update key types a method
-        permits. The `mldsaUpdateKeys` flag in `LOG_METHODS` and
-        `DID_VH_UPDATE_KEY_TYPE_ERROR` (`src/commands/did/webvh-update.ts`)
-        read it
   - [ ] Each library change is published to npm before the CLI adopts it
 
 discovered-from: CLI-36. The ML-DSA work for the `did` commands left several
@@ -282,42 +303,6 @@ The library also cannot check the type of a staged next update key, because a
 log entry carries only its hash. The CLI check that refuses to stage an Ed25519
 key after an ML-DSA one could move upstream if `updateDID` accepted the staged
 public keys and hashed them itself.
-
-### CLI-38: ML-DSA update keys for did:vh
-
-- status: todo
-- priority: medium
-- labels: ml-dsa, did, vh
-- acceptance:
-  - [ ] `did create vh --update-key-type ml-dsa-44|ml-dsa-65|ml-dsa-87` creates
-        a did:vh whose log entries carry an ML-DSA proof, and the stored log
-        resolves
-  - [ ] `did vh rotate-keys --update-key-type` accepts the ML-DSA types, for
-        pre-rotation and ordinary DIDs, and can move an Ed25519 did:vh to an
-        ML-DSA update key
-  - [ ] The document update commands (`add-key`, `replace-key`, `set-purpose`,
-        the service edits) append entries signed by an ML-DSA update key
-  - [ ] The update key honours `SECRET_KEY_SEED`, as it does for did:webvh
-  - [ ] The `mldsaUpdateKeys` flag in `LOG_METHODS` and
-        `DID_VH_UPDATE_KEY_TYPE_ERROR` (`src/commands/did/webvh-update.ts`) are
-        deleted, along with the test that expects the refusal
-  - [ ] The did:vh cases are added to the update key tests in
-        `src/commands/did-mldsa.test.ts`
-  - [ ] README and CHANGELOG no longer say did:vh is limited to Ed25519 update
-        keys
-
-discovered-from: CLI-36. That item limited ML-DSA update keys to did:webvh and
-had the CLI refuse them for did:vh. The refusal was an oversight.
-`@interop/did-method-webvh` permits ML-DSA-44, ML-DSA-65 and ML-DSA-87 update
-keys under did:vh 1.0, so the work is expected to be CLI-only. Confirm that the
-published version of the library carries that rule before starting.
-
-did:webvh raises a 1.0 log to 1.1 when an ML-DSA key is introduced. did:vh has
-a single method version, so that step has no did:vh counterpart.
-
-This item deletes the flag and the error that the fifth checklist item of
-CLI-37 proposes to read from the library. Whichever lands second drops that
-checklist item.
 
 ## `key`
 
