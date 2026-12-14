@@ -977,6 +977,72 @@ describe('di did with ML-DSA keys', () => {
         assert.equal((await storedLog(id)).length, 2)
       })
 
+      /**
+       * Run `rotate-keys --with-seed` and check that it is refused without
+       * touching the log or the update keys file.
+       */
+      async function assertSeededRotationRefused(did: string): Promise<void> {
+        const logBefore = await storedLog(did)
+        const updateKeysBefore = await storedUpdateKeys(did)
+        errors = []
+        await runDid(
+          method,
+          'rotate-keys',
+          did,
+          '--with-seed',
+          '--yes',
+          '--offline'
+        )
+        assert.equal(exitCode, 1)
+        assert.match(errors[0], /already an update key of this DID/)
+        assert.deepEqual(await storedLog(did), logBefore)
+        assert.deepEqual(await storedUpdateKeys(did), updateKeysBefore)
+      }
+
+      it('rotate-keys --with-seed refuses to stage the active update key', async () => {
+        process.env.SECRET_KEY_SEED = SEED
+        // The active update key is derived from the seed.
+        const { id } = await createLogDid('--with-seed')
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        await assertSeededRotationRefused(id)
+      })
+
+      it('rotate-keys --with-seed refuses to stage the key the entry reveals', async () => {
+        const { id } = await createLogDid()
+        process.env.SECRET_KEY_SEED = SEED
+        // The staged next update key is now derived from the seed.
+        await update(id, method, 'rotate-keys', id, '--with-seed')
+        // The next entry would reveal that key and stage it again.
+        await assertSeededRotationRefused(id)
+      })
+
+      it('rotate-keys --with-seed refuses to replace the active key with itself', async () => {
+        const { id } = await createLogDid('--no-prerotation')
+        process.env.SECRET_KEY_SEED = SEED
+        // No pre-rotation: the seed backs the new active key.
+        await update(id, method, 'rotate-keys', id, '--with-seed')
+        await assertSeededRotationRefused(id)
+      })
+
+      it('rotate-keys --with-seed refuses to stage a key an earlier entry listed', async () => {
+        process.env.SECRET_KEY_SEED = SEED
+        // The first entry lists the key derived from the seed.
+        const { id } = await createLogDid('--with-seed')
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        // A rotation without --with-seed retires that key.
+        await update(id, method, 'rotate-keys', id)
+        await assertSeededRotationRefused(id)
+      })
+
+      it('rotate-keys --with-seed refuses to bring back a retired active key', async () => {
+        process.env.SECRET_KEY_SEED = SEED
+        const { id } = await createLogDid('--no-prerotation', '--with-seed')
+        assert.equal(exitCode, undefined, errors.join('\n'))
+        // The seed-derived key is replaced by a random one.
+        await update(id, method, 'rotate-keys', id)
+        await assertSeededRotationRefused(id)
+      })
+
       it('rejects an unknown --update-key-type', async () => {
         await createLogDid('--update-key-type', 'ecdsa')
         assert.equal(exitCode, 1)

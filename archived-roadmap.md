@@ -763,3 +763,29 @@ a single method version, so that step has no did:vh counterpart.
 This item deletes the flag and the error that the fifth checklist item of
 CLI-37 proposes to read from the library. Whichever lands second drops that
 checklist item.
+
+### CLI-40: `rotate-keys --with-seed` can rotate to a key the log already lists
+
+- status: done
+- done: 2026-12-14
+- priority: high
+- labels: did, webvh, vh, security
+- acceptance:
+  - [x] `rotate-keys --with-seed` refuses a seed-derived key that is an update
+        key of the DID before the entry, or that the entry itself reveals
+  - [x] The refusal leaves the log and the update keys file unchanged
+  - [x] Tests cover the staged key, the revealed key and the ordinary
+        (no pre-rotation) replacement, for did:webvh and did:vh
+  - [x] README and CHANGELOG describe the refusal
+
+discovered-from: CLI-38. The same `SECRET_KEY_SEED` derives the same update
+key every time. `did create --with-seed` makes that key the active update key.
+A later `rotate-keys --with-seed` under the same seed stages that key again as
+the next update key. The log then commits to a key it has already published,
+so whoever holds the old key can sign the next entry and pre-rotation protects
+nothing.
+
+`runRotateKeys` (`src/commands/did/webvh-update.ts`) already refuses a
+seed-derived key that the document lists. The same check should cover
+`meta.updateKeys` and the new `updateKeys`. It is a behavior change: a second
+seeded rotation under one seed exits 1 where it used to succeed.
