@@ -138,23 +138,24 @@ fetch of the served `did-witness.json`. Draft because the stored witness file
 (name and placement beside the log) and the way proofs are collected from
 witnesses are not designed yet.
 
-### CLI-30: Fast-forward check for did:vh
+### CLI-41: `did add-key` can list a retired update key as a document key
 
 - status: todo
-- priority: low
-- labels: vh
+- priority: medium
+- labels: did, webvh, vh, security
 - acceptance:
-  - [ ] The did:vh update commands accept a log location (for example
-        `--src <url>`) and run the fast-forward check against the log served
-        there before signing
-  - [ ] Without a location the commands behave as today (no check)
-  - [ ] Tests cover a served log that is ahead of, and one that has diverged
-        from, the local log
+  - [ ] A seeded `did add-key` on a did:webvh or did:vh refuses a derived key
+        that any entry of the log lists as an update key
+  - [ ] The refusal leaves the log and the update keys file unchanged
+  - [ ] Tests cover a retired update key, for did:webvh and did:vh
+  - [ ] README and CHANGELOG describe the refusal
 
-discovered-from: CLI-28. A did:vh DID names no location, so
-`resolveWebvhForUpdate` skips `assertFastForward` for it. A controller who
-publishes the log at a known location has the same stale-local-log risk as
-did:webvh.
+discovered-from: CLI-30 (code review). The seed check in
+`src/commands/did/add-key.ts` reads only the current `updateKeys` and
+`nextKeyHashes`. `rotate-keys --with-seed` searches every log entry (CLI-40).
+With `SECRET_KEY_SEED` set, a pre-rotation update retires the seed-derived
+update key, and a later `did add-key` derives that same key and adds it to the
+document. The fix makes a seeded `add-key` that succeeds today exit 1.
 
 ## Agent storage demo (requesting side)
 

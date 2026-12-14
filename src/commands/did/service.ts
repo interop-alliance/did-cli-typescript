@@ -240,6 +240,8 @@ async function runWebServiceUpdate({
  *   (pre-rotation path only; default is to drop it).
  * @param [options.offline] {boolean} skip the fast-forward check against the
  *   served log.
+ * @param [options.src] {string}   did:vh only: the location the log is
+ *   served from. The fast-forward check then runs against `<src>/did.jsonl`.
  * @returns {Promise<number>} the process exit code
  */
 async function runWebvhServiceUpdate({
@@ -247,13 +249,15 @@ async function runWebvhServiceUpdate({
   transform,
   yes,
   keepOldKey,
-  offline
+  offline,
+  src
 }: {
   targetDid: string
   transform: (current: ServiceEndpoint[], did: string) => ServiceEndpoint[]
   yes?: boolean
   keepOldKey?: boolean
   offline?: boolean
+  src?: string
 }): Promise<number> {
   return runWebvhDocumentUpdate({
     targetDid,
@@ -267,7 +271,8 @@ async function runWebvhServiceUpdate({
     }),
     yes,
     keepOldKey,
-    offline
+    offline,
+    src
   })
 }
 
@@ -283,6 +288,8 @@ async function runWebvhServiceUpdate({
  * @param [options.keepOldKey] {boolean} did:webvh pre-rotation path only.
  * @param [options.offline] {boolean} did:webvh only: skip the fast-forward
  *   check against the served log.
+ * @param [options.src] {string}   did:vh only: the location the log is
+ *   served from. The fast-forward check then runs against `<src>/did.jsonl`.
  * @returns {Promise<number>} the process exit code
  */
 export async function dispatchServiceUpdate({
@@ -290,13 +297,15 @@ export async function dispatchServiceUpdate({
   transform,
   yes,
   keepOldKey,
-  offline
+  offline,
+  src
 }: {
   ref: string
   transform: (current: ServiceEndpoint[], did: string) => ServiceEndpoint[]
   yes?: boolean
   keepOldKey?: boolean
   offline?: boolean
+  src?: string
 }): Promise<number> {
   let resolved: string | undefined
   try {
@@ -315,7 +324,8 @@ export async function dispatchServiceUpdate({
       transform,
       yes,
       keepOldKey,
-      offline
+      offline,
+      src
     })
   }
   console.error(

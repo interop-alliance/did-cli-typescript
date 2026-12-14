@@ -49,6 +49,8 @@ import { isLogBackedDid, runWebvhDocumentUpdate } from './webvh-update.js'
  *   prompt.
  * @param [options.offline] {boolean}   did:webvh only: skip the fast-forward
  *   check against the served log.
+ * @param [options.src] {string}   did:vh only: the location the log is
+ *   served from. The fast-forward check then runs against `<src>/did.jsonl`.
  * @returns {Promise<number>}   The process exit code.
  */
 export async function runAddKeyForRef({
@@ -56,6 +58,7 @@ export async function runAddKeyForRef({
   keepOldKey,
   yes,
   offline,
+  src,
   ...keyOptions
 }: {
   didRef: string
@@ -66,6 +69,7 @@ export async function runAddKeyForRef({
   keepOldKey?: boolean
   yes?: boolean
   offline?: boolean
+  src?: string
 }): Promise<number> {
   let resolved: string | undefined
   try {
@@ -217,6 +221,7 @@ export async function runAddKeyForRef({
     secretKeySeed: keyOptions.withSeed ? secretKeySeed : undefined,
     yes,
     keepOldKey,
-    offline
+    offline,
+    src
   })
 }

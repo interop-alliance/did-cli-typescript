@@ -694,8 +694,8 @@ log untouched. The DID may be given as a metadata handle:
 
 An ML-DSA key gets the short `zQm...` id of the key as its verification method
 id fragment. An Ed25519 key gets a fragment in the mode of the document's first
-method (`short` or `multibase`). `--keep-old-key`, `--offline` and `-y` work as
-for `did webvh replace-key`, and when pre-rotation is armed the update-key
+method (`short` or `multibase`). `--keep-old-key`, `--offline`, `--src` and
+`-y` work as for `did webvh replace-key`, and when pre-rotation is armed the update-key
 ratchet is advanced as part of the change. With several keys in the document,
 `webvh replace-key` and `webvh set-purpose` take `--vm-id` to name the one to
 act on.
@@ -877,9 +877,10 @@ files as `did:webvh`. The history log (`<did>.jsonl`) is the source of truth.
 
 The `did webvh` subcommands (`rotate-keys`, `replace-key`, `set-purpose`) and
 `did add-service` / `did remove-service` accept `did:vh` DIDs. `did vh` is an
-alias of the `did webvh` group. No served log is checked for a `did:vh`,
-because the DID names no location. `--offline` has no effect, and no network
-request is made.
+alias of the `did webvh` group. The DID names no location. Without `--src`, no
+served log is checked and no network request is made. Pass `--src <url>` to run
+the fast-forward check against `<url>/did.jsonl`, for example
+`di did vh rotate-keys <did> --src https://example.com/dids`.
 
 Witnesses are not yet supported for `did:vh`, so `--witness` and
 `--witness-threshold` are rejected. The CLI does not generate or store witness
@@ -981,6 +982,7 @@ Flags:
   instead of dropping it.
 - `--offline` -- skip the fast-forward check against the served log (see
   [did:webvh fast-forward check](#didwebvh-fast-forward-check)).
+- `--src <url>` -- did:vh only: check the log served at `<url>/did.jsonl`.
 - `--with-seed` -- emit the secret key seed of the new/next update key this
   rotation generates (the staged next key when pre-rotation stays armed, or the
   freshly generated active key in an ordinary rotation). Honors `SECRET_KEY_SEED`
@@ -1026,6 +1028,7 @@ Flags:
 - `--keep-old-key` -- pre-rotation only: retain the retired update key's secret
   in the sidecar instead of dropping it.
 - `--offline` -- skip the fast-forward check against the served log.
+- `--src <url>` -- did:vh only: check the log served at `<url>/did.jsonl`.
 - `-y`, `--yes` -- skip the confirmation prompt.
 
 As with the service commands, when pre-rotation is armed the update-key ratchet
@@ -1068,6 +1071,7 @@ Flags:
 - `--keep-old-key` -- pre-rotation only: retain the retired update key's secret
   in the sidecar instead of dropping it.
 - `--offline` -- skip the fast-forward check against the served log.
+- `--src <url>` -- did:vh only: check the log served at `<url>/did.jsonl`.
 - `-y`, `--yes` -- skip the confirmation prompt.
 
 As with `replace-key`, when pre-rotation is armed the update-key ratchet is
@@ -1123,7 +1127,8 @@ the update-key ratchet is **advanced** as part of the change (the staged key is
 revealed and activated, and a fresh next key is staged), exactly as in
 `webvh rotate-keys`. Pass `--keep-old-key` to retain the retired update key's
 secret in that case.
-Pass `--offline` to skip the fast-forward check against the served log.
+Pass `--offline` to skip the fast-forward check against the served log. Pass
+`--src <url>` for a did:vh to check the log served at `<url>/did.jsonl`.
 
 #### did:webvh fast-forward check
 
@@ -1136,6 +1141,17 @@ entries the local log lacks, or differs from it at some entry. A served log
 that is behind the local one passes, as does a 404 (never published, or
 wiped). Any other fetch failure is an error. Pass `--offline` to skip the
 check.
+
+A did:vh names no location, so it is not checked by default. Pass
+`--src <url>` to the same commands to check it. The value is the `src` DID URL
+parameter of `did get 'did:vh:<scid>?src=...'`, but not percent-encoded. It is
+the location the log is served from, and the check fetches `<url>/did.jsonl`
+under the rules above. A 404 passes and prints a note on stderr, because a
+mistyped `--src` also gives a 404. If the fetch fails for a reason other than
+a 404, omit `--src` to skip the check. `--src` on a did:webvh is refused,
+because a did:webvh names its own location. `--src` with `--offline` is
+refused. An unusable value, such as a non-https URL or one with a query or
+fragment, is refused with an `Invalid --src` message.
 
 #### List DIDs
 
