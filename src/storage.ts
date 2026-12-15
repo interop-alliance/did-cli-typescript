@@ -73,7 +73,11 @@ function getWalletDir(): string {
  * @returns {string}
  */
 export function sanitizeStorageId(id: string): string {
-  return id.replaceAll(':', '_').replaceAll('%', '_').replaceAll('/', '_')
+  return id
+    .replaceAll(':', '_')
+    .replaceAll('%', '_')
+    .replaceAll('/', '_')
+    .replaceAll('\\', '_')
 }
 
 /**
@@ -323,7 +327,9 @@ export async function removeFromCollection({
  * Neither identifier is the file name (storage IDs carry a date/type prefix and
  * may encode a full verification method id), so the lookup scans every key file
  * in the collection. Matching by `id` lets symmetric keys with no public
- * fingerprint (e.g. an HMAC key) be resolved.
+ * fingerprint (e.g. an HMAC key) be resolved. A fingerprint match anywhere in
+ * the collection wins over an `id` match, because the `id` of an imported key
+ * is caller-supplied and may equal the fingerprint of another key.
  *
  * @param options {object}
  * @param options.fingerprint {string}
@@ -335,16 +341,20 @@ export async function findStoredKey({
   fingerprint: string
 }): Promise<{ storageId: string; key: StoredKeyPair } | undefined> {
   const storageIds = await listCollection('keys')
+  let byId: { storageId: string; key: StoredKeyPair } | undefined
   for (const storageId of storageIds) {
     const key = await loadFromCollection<StoredKeyPair>({
       collection: 'keys',
       storageId
     })
-    if (key.publicKeyMultibase === fingerprint || key.id === fingerprint) {
+    if (key.publicKeyMultibase === fingerprint) {
       return { storageId, key }
     }
+    if (key.id === fingerprint) {
+      byId ??= { storageId, key }
+    }
   }
-  return undefined
+  return byId
 }
 
 /**

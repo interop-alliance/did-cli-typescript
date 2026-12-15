@@ -477,7 +477,8 @@ Import exits 1 and writes nothing for a key whose fingerprint is already
 stored, a different key that would take the file name of a stored key (same
 `id` and date), a public-only file, a key whose public and secret halves do not
 match, a symmetric key, an X25519 JWK, and input that is not JSON. A key with
-an `id` is filed under that `id`. Import also refuses an `id` that is too long
+an `id` is filed under that `id`, except an ML-DSA key, which is always filed
+under a short id derived from its public key. Import also refuses an `id` that is too long
 for a file name or that ends in `.meta`. A JWK carries no `id` or `controller`,
 so a key that had them loses them on a JWK round trip.
 

@@ -131,7 +131,9 @@ function assertHalvesMatch({
 
 /**
  * Checks an Ed25519 key pair by deriving the public key again from the secret
- * key seed, then returns the key in its stored form.
+ * key seed, then returns the key in its stored form. The stored secret is the
+ * one derived from the seed, so a secret key whose embedded public key bytes
+ * differ from the real public key is not stored as given.
  *
  * @param options {object}
  * @param options.keyPair {Ed25519VerificationKey}
@@ -154,7 +156,11 @@ async function importedEd25519Key({
     claimed: keyPair.publicKeyMultibase,
     derived: derived.publicKeyMultibase
   })
-  return { stored: await exportStoredKey(keyPair), typeLabel: 'ed25519' }
+  const { secretKeyMultibase } = (await exportStoredKey(derived)) as KeyJson
+  return {
+    stored: { ...(await exportStoredKey(keyPair)), secretKeyMultibase },
+    typeLabel: 'ed25519'
+  }
 }
 
 /**
@@ -282,6 +288,12 @@ export async function importKey({
     return importJwk({ jwk: data as Record<string, unknown> })
   }
   const key = data as KeyJson
+  // The key classes keep `id` and `controller` as given, whatever their type.
+  for (const field of ['id', 'controller'] as const) {
+    if (key[field] !== undefined && typeof key[field] !== 'string') {
+      throw new Error(`The "${field}" of the key to import is not a string.`)
+    }
+  }
   const keyType = storedKeyTypeOf({ key })
   if (!keyType) {
     throw new Error(`The input is not a key to import. ${SUPPORTED_KEYS}`)

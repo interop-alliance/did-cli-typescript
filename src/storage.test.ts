@@ -185,6 +185,21 @@ describe('storage', () => {
       assert.equal(found?.key.publicKeyMultibase, 'z6MkBbb')
     })
 
+    it('prefers a fingerprint match over an id match', async () => {
+      await saveToCollection({
+        collection: 'keys',
+        storageId: 'key-a',
+        data: { id: 'z6MkBbb', publicKeyMultibase: 'z6MkAaa' }
+      })
+      await saveToCollection({
+        collection: 'keys',
+        storageId: 'key-b',
+        data: { publicKeyMultibase: 'z6MkBbb' }
+      })
+      const found = await findStoredKey({ fingerprint: 'z6MkBbb' })
+      assert.equal(found?.storageId, 'key-b')
+    })
+
     it('returns undefined for an unknown fingerprint', async () => {
       assert.equal(await findStoredKey({ fingerprint: 'z6MkNope' }), undefined)
     })

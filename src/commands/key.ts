@@ -680,7 +680,9 @@ function normalizeCreated({ created }: { created: string }): string {
   if (isRealDay && created === day) {
     return created
   }
-  if (isRealDay && created[10] === 'T' && iso) {
+  // A UTC year past 9999 serializes as `+010000-...`, which the date prefix of
+  // a key file name cannot hold.
+  if (isRealDay && created[10] === 'T' && iso && /^\d{4}-/.test(iso)) {
     return iso
   }
   throw new Error(
@@ -725,7 +727,11 @@ export async function runImport(options: {
     const existing = await findStoredKey({
       fingerprint: stored.publicKeyMultibase as string
     })
-    if (existing) {
+    // The lookup also matches a stored key by `id`, which is not a duplicate.
+    if (
+      existing &&
+      existing.key.publicKeyMultibase === stored.publicKeyMultibase
+    ) {
       console.error(
         `This key is already stored (${existing.storageId}). Refusing to ` +
           'overwrite it.'
@@ -733,7 +739,8 @@ export async function runImport(options: {
       return 1
     }
     // A key with an `id` is filed under that id, so a different key carrying
-    // the same id and date would take the file of the stored one.
+    // the same id and date would take the file of the stored one. (An ML-DSA
+    // key is filed under a short id derived from its public key instead.)
     const storageId = keyStorageId({
       date: created.slice(0, 10),
       typeLabel,
