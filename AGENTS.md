@@ -31,6 +31,11 @@ Rules:
   number, regardless of which section it lands in.
 - Every non-draft item needs acceptance criteria before it may be moved to
   `in-progress`.
+- An item that accepts external data (an import, a file or stdin read, a
+  network response) carries an untrusted-input acceptance criterion. The
+  criterion lists every field that reaches a file name, a lookup, or a stored
+  file. Each listed field gets a test with a hostile value, such as a wrong
+  type, path separators, another record's identifier, or an out-of-range date.
 - Statuses are edited in place (change the `status:` field); acceptance
   checkboxes are ticked as they are met.
 - **Completing an item includes archiving it**: in the same pass that marks it

@@ -13,6 +13,7 @@ import {
 import * as MldsaMultikey from '@interop/mldsa-multikey'
 import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 import * as EcdsaMultikey from '@interop/ecdsa-multikey'
+import { base58 } from '@scure/base'
 import { signerForStoredKey } from '../keys/stored-key.js'
 import type { KeyMetadata, StoredKeyPair } from '../storage.js'
 import { makeKeyCommand, runImport } from './key.js'
@@ -1306,14 +1307,21 @@ describe('did key', () => {
 
     let walletDir: string
     let scratchDir: string
+    let inheritedSeed: string | undefined
 
     beforeEach(async () => {
       walletDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
       scratchDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
       process.env.WALLET_DIR = walletDir
+      // An inherited seed would make every created key the same key.
+      inheritedSeed = process.env.SECRET_KEY_SEED
+      delete process.env.SECRET_KEY_SEED
     })
 
     afterEach(async () => {
+      if (inheritedSeed !== undefined) {
+        process.env.SECRET_KEY_SEED = inheritedSeed
+      }
       await rm(walletDir, { recursive: true })
       await rm(scratchDir, { recursive: true })
     })
@@ -1418,9 +1426,15 @@ describe('did key', () => {
       const exported = JSON.parse(logs.join('\n'))
       const exportPath = await writeScratch('key.json', exported)
       await switchToEmptyWallet()
-      await run(['import', exportPath])
+      // Imported under the creation date, so the file name matches the
+      // original even when the test runs across midnight UTC.
+      await run([
+        'import',
+        exportPath,
+        '--created',
+        originalFileName.slice(0, 10)
+      ])
       assert.equal(exitCode, undefined)
-      // Imported on the same day, so the file name matches the original.
       assert.deepEqual(await keyFileNames(), [originalFileName])
       await assertSameKey(created)
       return exported
@@ -1589,7 +1603,8 @@ describe('did key', () => {
         'yesterday',
         '2024-02-31',
         '2024-3-5',
-        '2024-02-31T10:00:00Z'
+        '2024-02-31T10:00:00Z',
+        '9999-12-31T23:59:59-01:00'
       ]) {
         await run(['import', exportPath, '--created', value])
         assert.equal(exitCode, 1, value)
@@ -1614,14 +1629,21 @@ describe('did key', () => {
       const second = await createSaved([])
       await switchToEmptyWallet()
       const id = 'did:web:example.com#key-1'
-      await run(['import', await writeScratch('first.json', { ...first, id })])
+      await run([
+        'import',
+        await writeScratch('first.json', { ...first, id }),
+        '--created',
+        '2024-03-05'
+      ])
       assert.equal(exitCode, undefined)
       await run([
         'import',
-        await writeScratch('second.json', { ...second, id })
+        await writeScratch('second.json', { ...second, id }),
+        '--created',
+        '2024-03-05'
       ])
       assert.equal(exitCode, 1)
-      assert.match(errors.join('\n'), /Refusing to overwrite/)
+      assert.match(errors.join('\n'), /A different key is already stored/)
       const [fileName, ...otherFileNames] = await keyFileNames()
       assert.deepEqual(otherFileNames, [])
       const storedKey = JSON.parse(
@@ -1635,13 +1657,66 @@ describe('did key', () => {
       await switchToEmptyWallet()
       const exportPath = await writeScratch('key.json', {
         ...created,
-        id: 'x/../../escaped'
+        id: 'x/../..\\..\\escaped'
       })
       await run(['import', exportPath])
       assert.equal(exitCode, undefined)
       assert.deepEqual(await readdir(walletDir), ['keys'])
       const [fileName] = await keyFileNames()
-      assert.ok(fileName.endsWith('-ed25519-x_.._.._escaped.json'))
+      assert.ok(fileName.endsWith('-ed25519-x_.._.._.._escaped.json'))
+    })
+
+    it('refuses an id or controller that is not a string', async () => {
+      const created = await createSaved([])
+      await switchToEmptyWallet()
+      for (const field of ['id', 'controller']) {
+        const exportPath = await writeScratch('key.json', {
+          ...created,
+          [field]: { nested: true }
+        })
+        await run(['import', exportPath])
+        assert.equal(exitCode, 1, field)
+        assert.match(errors.join('\n'), /is not a string/, field)
+      }
+      await assert.rejects(readdir(join(walletDir, 'keys')), {
+        code: 'ENOENT'
+      })
+    })
+
+    it('imports a key when a stored key uses its fingerprint as id', async () => {
+      const first = await createSaved([])
+      const second = await createSaved([])
+      await switchToEmptyWallet()
+      const impostorPath = await writeScratch('impostor.json', {
+        ...first,
+        id: second.publicKeyMultibase
+      })
+      // The earlier date sorts the impostor ahead of the real key.
+      await run(['import', impostorPath, '--created', '2020-01-01'])
+      assert.equal(exitCode, undefined)
+      await run(['import', await writeScratch('second.json', second)])
+      assert.equal(exitCode, undefined)
+      await run(['export', second.publicKeyMultibase])
+      assert.deepEqual(JSON.parse(logs.join('\n')), second)
+    })
+
+    it('stores the secret derived from the seed of an ed25519 key', async () => {
+      const first = await createSaved([])
+      const second = await createSaved([])
+      await switchToEmptyWallet()
+      // A 64-byte secret is `seed || public key`: keep the seed of the first
+      // key and embed the public key of the second.
+      const secretBytes = base58.decode(first.secretKeyMultibase!.slice(1))
+      const otherPublicBytes = base58.decode(second.publicKeyMultibase.slice(1))
+      secretBytes.set(otherPublicBytes.slice(-32), secretBytes.length - 32)
+      const exportPath = await writeScratch('key.json', {
+        ...first,
+        secretKeyMultibase: `z${base58.encode(secretBytes)}`
+      })
+      await run(['import', exportPath])
+      assert.equal(exitCode, undefined)
+      await run(['export', first.publicKeyMultibase])
+      assert.deepEqual(JSON.parse(logs.join('\n')), first)
     })
 
     it('refuses an id that cannot name a key file', async () => {
