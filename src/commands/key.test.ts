@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash, hkdfSync } from 'node:crypto'
+import { Readable } from 'node:stream'
 import {
   decodeSecretKeySeed,
   generateSecretKeySeed,
@@ -11,7 +12,10 @@ import {
 } from '@digitalcredentials/bnid'
 import * as MldsaMultikey from '@interop/mldsa-multikey'
 import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
-import { makeKeyCommand } from './key.js'
+import * as EcdsaMultikey from '@interop/ecdsa-multikey'
+import { signerForStoredKey } from '../keys/stored-key.js'
+import type { KeyMetadata, StoredKeyPair } from '../storage.js'
+import { makeKeyCommand, runImport } from './key.js'
 import { makeDidCommand } from './did.js'
 
 async function storedFingerprints(walletDir: string): Promise<string[]> {
@@ -1279,19 +1283,499 @@ describe('did key', () => {
     })
   })
 
-  describe('export', () => {
-    it('routes export with default format', () => {
-      makeKeyCommand().parse(['export', 'key-id-123'], { from: 'user' })
-      assert.ok(errors[0].includes('key-id-123'))
-      assert.ok(errors[0].includes('jwk'))
+  describe('export and import', () => {
+    const KEY_TYPES = [
+      { label: 'ed25519', createArgs: ['--type', 'ed25519'] },
+      { label: 'ecdsa-p256', createArgs: ['--type', 'ecdsa'] },
+      {
+        label: 'ecdsa-p384',
+        createArgs: ['--type', 'ecdsa', '--curve', 'p384']
+      },
+      { label: 'x25519', createArgs: ['--type', 'x25519'] },
+      { label: 'ml-dsa-44', createArgs: ['--type', 'ml-dsa-44'] }
+    ]
+    const JWK_KEY_TYPES = KEY_TYPES.filter(
+      keyType => keyType.label !== 'x25519'
+    )
+    const SIGNABLE = new TextEncoder().encode('round trip')
+
+    type CreatedKey = StoredKeyPair & {
+      publicKeyMultibase: string
+      privateKeyMultibase?: string
+    }
+
+    let walletDir: string
+    let scratchDir: string
+
+    beforeEach(async () => {
+      walletDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
+      scratchDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
+      process.env.WALLET_DIR = walletDir
     })
 
-    it('respects --format flag', () => {
-      makeKeyCommand().parse(
-        ['export', 'key-id-123', '--format', 'multibase'],
-        { from: 'user' }
+    afterEach(async () => {
+      await rm(walletDir, { recursive: true })
+      await rm(scratchDir, { recursive: true })
+    })
+
+    async function run(args: string[]): Promise<void> {
+      logs.length = 0
+      errors.length = 0
+      exitCode = undefined
+      await makeKeyCommand().parseAsync(args, { from: 'user' })
+    }
+
+    async function createSaved(createArgs: string[]): Promise<CreatedKey> {
+      await run(['create', ...createArgs, '--save'])
+      return JSON.parse(logs.join('\n'))
+    }
+
+    async function keyFileNames(): Promise<string[]> {
+      const fileNames = await readdir(join(walletDir, 'keys'))
+      return fileNames.filter(name => !name.endsWith('.meta.json')).sort()
+    }
+
+    // Replaces the wallet with a fresh, empty one.
+    async function switchToEmptyWallet(): Promise<void> {
+      await rm(walletDir, { recursive: true })
+      walletDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
+      process.env.WALLET_DIR = walletDir
+    }
+
+    async function readMeta(fileName: string): Promise<KeyMetadata> {
+      const metaPath = join(
+        walletDir,
+        'keys',
+        fileName.replace(/\.json$/, '.meta.json')
       )
-      assert.ok(errors[0].includes('multibase'))
+      return JSON.parse(await readFile(metaPath, 'utf8'))
+    }
+
+    async function writeScratch(name: string, data: unknown): Promise<string> {
+      const filePath = join(scratchDir, name)
+      await writeFile(filePath, JSON.stringify(data))
+      return filePath
+    }
+
+    // Asserts the key stored in the current wallet works as the key `created`:
+    // a signature by the stored key verifies under the original public key
+    // (signing keys), or both derive the same shared secret (x25519).
+    async function assertSameKey(created: CreatedKey): Promise<void> {
+      const [fileName] = await keyFileNames()
+      const storedKey = JSON.parse(
+        await readFile(join(walletDir, 'keys', fileName), 'utf8')
+      )
+      if (created.type === 'X25519KeyAgreementKey2020') {
+        const peer = await X25519KeyAgreementKey2020.generate()
+        const original = await X25519KeyAgreementKey2020.from(created)
+        const imported = await X25519KeyAgreementKey2020.from(storedKey)
+        assert.deepEqual(
+          await imported.deriveSecret({ publicKey: peer }),
+          await original.deriveSecret({ publicKey: peer })
+        )
+        return
+      }
+      const original = await signerForStoredKey({
+        storedKey: { ...created, id: created.id ?? 'urn:test:key' }
+      })
+      const imported = await signerForStoredKey({
+        storedKey: { ...storedKey, id: storedKey.id ?? 'urn:test:key' }
+      })
+      const signature = await imported.signer.sign({ data: SIGNABLE })
+      if (original.keyType === 'ed25519') {
+        // Ed25519 signatures are deterministic.
+        assert.deepEqual(
+          signature,
+          await original.signer.sign({ data: SIGNABLE })
+        )
+        return
+      }
+      const publicOnly = { publicKeyMultibase: created.publicKeyMultibase }
+      const keyPair =
+        original.keyType === 'ecdsa'
+          ? await EcdsaMultikey.from({ type: 'Multikey', ...publicOnly })
+          : await MldsaMultikey.from({
+              key: { type: 'Multikey', ...publicOnly }
+            })
+      assert.equal(
+        await keyPair.verifier().verify({ data: SIGNABLE, signature }),
+        true
+      )
+    }
+
+    // Creates a key, exports it, imports the export into an empty wallet and
+    // checks the imported key. Returns the exported object.
+    async function assertRoundTrip({
+      createArgs,
+      exportArgs
+    }: {
+      createArgs: string[]
+      exportArgs: string[]
+    }): Promise<Record<string, unknown>> {
+      const created = await createSaved(createArgs)
+      const [originalFileName] = await keyFileNames()
+      await run(['export', created.publicKeyMultibase, ...exportArgs])
+      const exported = JSON.parse(logs.join('\n'))
+      const exportPath = await writeScratch('key.json', exported)
+      await switchToEmptyWallet()
+      await run(['import', exportPath])
+      assert.equal(exitCode, undefined)
+      // Imported on the same day, so the file name matches the original.
+      assert.deepEqual(await keyFileNames(), [originalFileName])
+      await assertSameKey(created)
+      return exported
+    }
+
+    for (const { label, createArgs } of KEY_TYPES) {
+      it(`exports a stored ${label} key pair with its secret`, async () => {
+        const created = await createSaved(createArgs)
+        await run(['export', created.publicKeyMultibase])
+        assert.equal(exitCode, undefined)
+        assert.deepEqual(JSON.parse(logs.join('\n')), created)
+      })
+
+      it(`round-trips a ${label} key into an empty wallet`, async () => {
+        await assertRoundTrip({ createArgs, exportArgs: [] })
+      })
+    }
+
+    for (const { label, createArgs } of JWK_KEY_TYPES) {
+      it(`round-trips a ${label} key as a JWK`, async () => {
+        const exported = await assertRoundTrip({
+          createArgs,
+          exportArgs: ['--format', 'jwk']
+        })
+        assert.ok(exported.kty)
+        assert.equal(exported.publicKeyMultibase, undefined)
+      })
+    }
+
+    it('--public writes the public half only', async () => {
+      for (const { createArgs } of KEY_TYPES) {
+        const created = await createSaved(createArgs)
+        await run(['export', created.publicKeyMultibase, '--public'])
+        const exported = JSON.parse(logs.join('\n'))
+        assert.equal(exported.publicKeyMultibase, created.publicKeyMultibase)
+        assert.equal(exported.secretKeyMultibase, undefined)
+        assert.equal(exported.secretSeedMultibase, undefined)
+        assert.equal(exported.privateKeyMultibase, undefined)
+      }
+    })
+
+    it('--public --format jwk writes a public JWK', async () => {
+      for (const { createArgs } of JWK_KEY_TYPES) {
+        const created = await createSaved(createArgs)
+        await run([
+          'export',
+          created.publicKeyMultibase,
+          '--public',
+          '--format',
+          'jwk'
+        ])
+        const jwk = JSON.parse(logs.join('\n'))
+        assert.ok(jwk.kty)
+        assert.equal(jwk.d, undefined)
+        assert.equal(jwk.priv, undefined)
+      }
+    })
+
+    it('exports a key by handle', async () => {
+      const created = await createSaved(['--handle', 'signer'])
+      await run(['export', 'signer'])
+      assert.deepEqual(JSON.parse(logs.join('\n')), created)
+    })
+
+    it('refuses --format jwk for an x25519 key', async () => {
+      const created = await createSaved(['--type', 'x25519'])
+      await run(['export', created.publicKeyMultibase, '--format', 'jwk'])
+      assert.equal(exitCode, 1)
+      assert.equal(logs.length, 0)
+      assert.match(errors.join('\n'), /x25519/i)
+    })
+
+    it('refuses an unknown --format', async () => {
+      const created = await createSaved([])
+      await run(['export', created.publicKeyMultibase, '--format', 'pem'])
+      assert.equal(exitCode, 1)
+      assert.equal(logs.length, 0)
+      assert.match(errors.join('\n'), /pem/)
+    })
+
+    it('refuses to export a symmetric key', async () => {
+      for (const type of ['hmac', 'aes256']) {
+        const created = await createSaved(['--type', type])
+        await run(['export', created.id])
+        assert.equal(exitCode, 1)
+        assert.equal(logs.length, 0)
+      }
+    })
+
+    it('export exits with error for an unknown key', async () => {
+      await run(['export', 'z6MkNope'])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /No locally stored key/)
+    })
+
+    it('imports a key from stdin', async () => {
+      const created = await createSaved([])
+      await switchToEmptyWallet()
+      logs.length = 0
+      const code = await runImport({
+        stdin: Readable.from([Buffer.from(JSON.stringify(created))])
+      })
+      assert.equal(code, 0)
+      await assertSameKey(created)
+    })
+
+    it('import prints the public half and writes a sidecar', async () => {
+      const created = await createSaved([])
+      const exportPath = await writeScratch('key.json', created)
+      await switchToEmptyWallet()
+      await run([
+        'import',
+        exportPath,
+        '--handle',
+        'moved',
+        '--description',
+        'A moved key'
+      ])
+      const printed = JSON.parse(logs.join('\n'))
+      assert.equal(printed.publicKeyMultibase, created.publicKeyMultibase)
+      assert.equal(printed.secretKeyMultibase, undefined)
+      assert.match(errors.join('\n'), /Key saved to/)
+      const [fileName] = await keyFileNames()
+      const meta = await readMeta(fileName)
+      assert.equal(meta.handle, 'moved')
+      assert.equal(meta.description, 'A moved key')
+      assert.ok(meta.created)
+      await run(['show', 'moved'])
+      assert.equal(
+        JSON.parse(logs.join('\n')).publicKeyMultibase,
+        created.publicKeyMultibase
+      )
+    })
+
+    it('--created sets the file name date and the sidecar', async () => {
+      const created = await createSaved([])
+      const exportPath = await writeScratch('key.json', created)
+      await switchToEmptyWallet()
+      await run(['import', exportPath, '--created', '2024-03-05'])
+      assert.equal(exitCode, undefined)
+      const [fileName] = await keyFileNames()
+      assert.equal(
+        fileName,
+        `2024-03-05-ed25519-${created.publicKeyMultibase}.json`
+      )
+      const meta = await readMeta(fileName)
+      assert.equal(meta.created, '2024-03-05')
+    })
+
+    it('--created accepts a full timestamp', async () => {
+      const created = await createSaved([])
+      const exportPath = await writeScratch('key.json', created)
+      await switchToEmptyWallet()
+      await run(['import', exportPath, '--created', '2024-03-05T10:20:30Z'])
+      const [fileName] = await keyFileNames()
+      assert.ok(fileName.startsWith('2024-03-05-ed25519-'))
+      const meta = await readMeta(fileName)
+      assert.equal(meta.created, '2024-03-05T10:20:30.000Z')
+    })
+
+    it('refuses an invalid --created', async () => {
+      const created = await createSaved([])
+      const exportPath = await writeScratch('key.json', created)
+      await switchToEmptyWallet()
+      for (const value of [
+        'yesterday',
+        '2024-02-31',
+        '2024-3-5',
+        '2024-02-31T10:00:00Z'
+      ]) {
+        await run(['import', exportPath, '--created', value])
+        assert.equal(exitCode, 1, value)
+      }
+      await assert.rejects(readdir(join(walletDir, 'keys')), {
+        code: 'ENOENT'
+      })
+    })
+
+    it('refuses to overwrite a stored key', async () => {
+      const created = await createSaved([])
+      const exportPath = await writeScratch('key.json', created)
+      const before = await readdir(join(walletDir, 'keys'))
+      await run(['import', exportPath, '--created', '2020-01-01'])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /already stored/)
+      assert.deepEqual(await readdir(join(walletDir, 'keys')), before)
+    })
+
+    it('refuses a different key with the id of a stored key', async () => {
+      const first = await createSaved([])
+      const second = await createSaved([])
+      await switchToEmptyWallet()
+      const id = 'did:web:example.com#key-1'
+      await run(['import', await writeScratch('first.json', { ...first, id })])
+      assert.equal(exitCode, undefined)
+      await run([
+        'import',
+        await writeScratch('second.json', { ...second, id })
+      ])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /Refusing to overwrite/)
+      const [fileName, ...otherFileNames] = await keyFileNames()
+      assert.deepEqual(otherFileNames, [])
+      const storedKey = JSON.parse(
+        await readFile(join(walletDir, 'keys', fileName), 'utf8')
+      )
+      assert.equal(storedKey.publicKeyMultibase, first.publicKeyMultibase)
+    })
+
+    it('keeps a key whose id has path separators inside keys/', async () => {
+      const created = await createSaved([])
+      await switchToEmptyWallet()
+      const exportPath = await writeScratch('key.json', {
+        ...created,
+        id: 'x/../../escaped'
+      })
+      await run(['import', exportPath])
+      assert.equal(exitCode, undefined)
+      assert.deepEqual(await readdir(walletDir), ['keys'])
+      const [fileName] = await keyFileNames()
+      assert.ok(fileName.endsWith('-ed25519-x_.._.._escaped.json'))
+    })
+
+    it('refuses an id that cannot name a key file', async () => {
+      const first = await createSaved([])
+      const second = await createSaved([])
+      await switchToEmptyWallet()
+      // 243 bytes of storage ID fit the key file but not its sidecar.
+      const longId = 'a'.repeat(243 - '2024-03-05-ed25519-'.length)
+      await run([
+        'import',
+        await writeScratch('long.json', { ...first, id: longId }),
+        '--created',
+        '2024-03-05'
+      ])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /too long/)
+      await assert.rejects(readdir(join(walletDir, 'keys')), {
+        code: 'ENOENT'
+      })
+      await run([
+        'import',
+        await writeScratch('first.json', { ...first, id: 'signer' }),
+        '--handle',
+        'first'
+      ])
+      assert.equal(exitCode, undefined)
+      const before = await readdir(join(walletDir, 'keys'))
+      await run([
+        'import',
+        await writeScratch('second.json', { ...second, id: 'signer.meta' })
+      ])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /\.meta/)
+      assert.deepEqual(await readdir(join(walletDir, 'keys')), before)
+      const [fileName] = await keyFileNames()
+      assert.equal((await readMeta(fileName)).handle, 'first')
+    })
+
+    it('rejects a secret under a field the key type does not read', async () => {
+      for (const { label, createArgs } of KEY_TYPES) {
+        const created = await createSaved(createArgs)
+        await switchToEmptyWallet()
+        const exportPath = await writeScratch('misnamed.json', {
+          type: created.type,
+          publicKeyMultibase: created.publicKeyMultibase,
+          [label === 'x25519' ? 'secretKeyMultibase' : 'privateKeyMultibase']:
+            'zabc'
+        })
+        await run(['import', exportPath])
+        assert.equal(exitCode, 1, label)
+        assert.match(errors.join('\n'), /no (secret|private) key/, label)
+        await assert.rejects(readdir(join(walletDir, 'keys')), {
+          code: 'ENOENT'
+        })
+      }
+    })
+
+    it('rejects a file whose halves do not match', async () => {
+      for (const { label, createArgs } of KEY_TYPES) {
+        const first = await createSaved(createArgs)
+        const second = await createSaved(createArgs)
+        await switchToEmptyWallet()
+        const exportPath = await writeScratch('mismatch.json', {
+          ...second,
+          publicKeyMultibase: first.publicKeyMultibase
+        })
+        await run(['import', exportPath])
+        assert.equal(exitCode, 1, label)
+        assert.match(errors.join('\n'), /do not match/, label)
+        await assert.rejects(readdir(join(walletDir, 'keys')), {
+          code: 'ENOENT'
+        })
+      }
+    })
+
+    it('rejects a JWK whose halves do not match', async () => {
+      const first = await createSaved([])
+      const second = await createSaved([])
+      await run(['export', first.publicKeyMultibase, '-f', 'jwk'])
+      const firstJwk = JSON.parse(logs.join('\n'))
+      await run(['export', second.publicKeyMultibase, '-f', 'jwk'])
+      const secondJwk = JSON.parse(logs.join('\n'))
+      await switchToEmptyWallet()
+      const exportPath = await writeScratch('mismatch.json', {
+        ...secondJwk,
+        x: firstJwk.x
+      })
+      await run(['import', exportPath])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /do not match/)
+    })
+
+    it('rejects a public-only file', async () => {
+      const created = await createSaved([])
+      await run(['export', created.publicKeyMultibase, '--public'])
+      const exportPath = await writeScratch('public.json', JSON.parse(logs[0]))
+      await switchToEmptyWallet()
+      await run(['import', exportPath])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /secret/)
+    })
+
+    it('rejects symmetric keys, other JSON and non-JSON input', async () => {
+      const hmac = await createSaved(['--type', 'hmac'])
+      const aes = await createSaved(['--type', 'aes256'])
+      await switchToEmptyWallet()
+      const inputs = [
+        await writeScratch('hmac.json', hmac),
+        await writeScratch('aes.json', aes),
+        await writeScratch('other.json', { hello: 'world' }),
+        await writeScratch('array.json', [1, 2]),
+        await writeScratch('x25519.jwk.json', {
+          kty: 'OKP',
+          crv: 'X25519',
+          x: 'AAAA',
+          d: 'AAAA'
+        })
+      ]
+      const notJson = join(scratchDir, 'not.json')
+      await writeFile(notJson, 'not json')
+      for (const input of [...inputs, notJson]) {
+        await run(['import', input])
+        assert.equal(exitCode, 1, input)
+        assert.ok(errors.length > 0, input)
+      }
+      await assert.rejects(readdir(join(walletDir, 'keys')), {
+        code: 'ENOENT'
+      })
+    })
+
+    it('import exits with error for a missing file', async () => {
+      await run(['import', join(scratchDir, 'absent.json')])
+      assert.equal(exitCode, 1)
+      assert.match(errors.join('\n'), /absent\.json/)
     })
   })
 })

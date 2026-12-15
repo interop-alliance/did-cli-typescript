@@ -808,3 +808,37 @@ discovered-from: CLI-28. A did:vh DID names no location, so
 `resolveWebvhForUpdate` skips `assertFastForward` for it. A controller who
 publishes the log at a known location has the same stale-local-log risk as
 did:webvh.
+
+### CLI-39: Implement `key export` and `key import`
+
+- status: done
+- done: 2026-12-14
+- priority: medium
+- labels: key
+- acceptance:
+  - [x] The export format is decided (see the open question below) and
+        documented in the README
+  - [x] `key export <key>` writes the stored key pair, secret included, for
+        every type `key create` produces (Ed25519, ECDSA, X25519, ML-DSA). The
+        `// TODO: implement` stub in `runExport` (`src/commands/key.ts`) is gone
+  - [x] `key export --public` writes the public half only
+  - [x] `key import <file>` (and stdin) stores a key pair under the same file
+        name `key create --save` would have given it, and accepts `--handle`
+  - [x] `key import` refuses to overwrite a stored key and rejects a file whose
+        public and secret halves do not match
+  - [x] An exported key imports into an empty wallet and signs identically.
+        Tests cover the round trip for each key type
+
+`key export` is registered today but its action is a stub that prints a line
+and exits 0. There is no `key import` subcommand.
+
+Open question, to settle before coding: the export format. The plain option is
+the stored Multikey JSON as `key show` would print it with the secret included,
+which needs no new convention. A passphrase-protected export would be a new
+wire format and needs its own decision.
+
+Out of scope: exporting a DID together with its keys, and the
+`<did>.update-keys.json` files of a did:webvh or did:vh.
+
+Decision: the export format is the stored key JSON, with `--format jwk` as a
+conversion. There is no passphrase-protected format.

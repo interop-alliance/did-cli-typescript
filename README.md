@@ -82,7 +82,8 @@ di key list                     list stored keys
 di key show|view|cat <id>       show a stored key
 di key meta <id>                show/edit a key's local metadata
 di key remove|delete|rm <id>    remove a stored key
-di key export <id>              export a key pair
+di key export <id>              export a key pair (secret included)
+di key import [file]            import an exported key pair
 
 di vc verify [file]             verify a Verifiable Credential
 di vc issue [file]              issue (sign) a Verifiable Credential
@@ -438,6 +439,47 @@ For an ML-DSA key the table has a `Key ID` row with the short `zQm...` id in
 place of the `Fingerprint` row. `--meta --json` still has the full fingerprint.
 
 `--meta --json` prints the same metadata as a JSON object.
+
+#### Export and import a key
+
+`key export` prints a stored key pair as JSON on stdout. Look the key up by
+fingerprint or handle. By default it prints the stored key JSON as it is in
+`keys/<storageId>.json`, secret half included. This is the same shape `key
+create` prints.
+
+- `--public` prints the public half only (what `key show` prints).
+- `--format jwk` prints a bare JWK instead of the stored key JSON (Ed25519 as
+  OKP, ECDSA as EC, ML-DSA as AKP). The default is `--format multibase`.
+  The JWK has its secret member unless `--public` is given.
+
+JWK output is not supported for X25519 keys. Symmetric keys (hmac, aes256)
+cannot be exported. Both cases exit 1.
+
+The export is not encrypted. The output holds the secret key in the clear, so
+treat the file like the key itself.
+
+`key import` reads a file, or stdin when no file is given. It accepts the
+stored key JSON or a JWK (detected by `kty`). It stores the key pair under the
+file name `key create --save` would give it, writes the metadata sidecar, and
+prints `Key saved to <path>` on stderr and the public half on stdout.
+
+```
+./di key export issuer-signing > key.json
+WALLET_DIR=/path/to/other/wallet ./di key import key.json --handle issuer-signing
+```
+
+Options: `--handle <h>` and `--description <d>` fill the metadata sidecar.
+`--created <date>` takes `YYYY-MM-DD` or an ISO 8601 timestamp. It sets the
+date prefix of the file name and the sidecar `created` value. The default is
+now.
+
+Import exits 1 and writes nothing for a key whose fingerprint is already
+stored, a different key that would take the file name of a stored key (same
+`id` and date), a public-only file, a key whose public and secret halves do not
+match, a symmetric key, an X25519 JWK, and input that is not JSON. A key with
+an `id` is filed under that `id`. Import also refuses an `id` that is too long
+for a file name or that ends in `.meta`. A JWK carries no `id` or `controller`,
+so a key that had them loses them on a JWK round trip.
 
 #### Edit key metadata
 
