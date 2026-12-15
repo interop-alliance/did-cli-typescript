@@ -9,19 +9,24 @@
  * the output. `list` renders a metadata table of the saved keys (with the DIDs
  * each key participates in, re-derived from the stored DID documents), `show`
  * prints one key's public object back (`--meta` for its metadata), `meta` edits
- * the metadata sidecar, and `remove` deletes a stored key; `export` remains a
- * stub. Keys are referenced by their `publicKeyMultibase` fingerprint or by a
- * metadata handle. Data goes to stdout, diagnostics and errors to stderr.
+ * the metadata sidecar, and `remove` deletes a stored key. `export` prints a
+ * stored asymmetric key pair (secret included, or `--public`) as the stored
+ * key JSON or a JWK, and `import` stores such an export in the wallet. Keys
+ * are referenced by their `publicKeyMultibase` fingerprint or by a metadata
+ * handle. Data goes to stdout, diagnostics and errors to stderr.
  */
 import { createHash, randomBytes } from 'node:crypto'
+import type { Readable } from 'node:stream'
 import { Command } from 'commander'
 import { IdEncoder } from '@digitalcredentials/bnid'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import * as EcdsaMultikey from '@interop/ecdsa-multikey'
 import * as MldsaMultikey from '@interop/mldsa-multikey'
-import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 import { SHA256HMACKey } from '@interop/data-integrity-core'
 import {
+  findStoredKey,
+  keyStorageId,
+  listCollection,
   saveMetaToCollection,
   saveToCollection,
   type KeyMetadata
@@ -33,7 +38,7 @@ import {
 } from '../meta.js'
 import { renderTable, truncateMiddle } from '../table.js'
 import {
-  isEcdsaPublicKeyMultibase,
+  ecdsaTypeLabel,
   normalizeEcdsaCurve,
   SUPPORTED_ECDSA_CURVES,
   warnIfNotVcIssuanceCapable
@@ -46,7 +51,9 @@ import {
   SUPPORTED_MLDSA_TYPES
 } from '../keys/mldsa.js'
 import { deriveSeed } from '../keys/seed.js'
+import { EXPORT_FORMATS, exportKey, importKey } from '../keys/transfer.js'
 import { generateX25519Key } from '../keys/x25519.js'
+import { readInputBytes } from '../was/io.js'
 import { runAndExit } from './was/shared.js'
 import {
   applyMetaEdits,
@@ -59,6 +66,9 @@ import {
 
 /** The wallet collection name for stored keys. */
 const COLLECTION = 'keys'
+
+// The longest file name, in bytes, that common file systems accept.
+const MAX_FILE_NAME_BYTES = 255
 
 // Human-readable list of accepted `--type` values, for `--help` text and
 // error messages.
@@ -110,28 +120,37 @@ function didsCell({ dids }: { dids: string[] }): string {
 }
 
 /**
- * Saves a newly created key to the wallet `keys/` collection along with its
- * metadata sidecar, and reports the saved file path on stderr.
+ * Saves a key to the wallet `keys/` collection along with its metadata
+ * sidecar, and reports the saved file path on stderr. The storage ID (file
+ * name without extension) is `<date>-<type label>-<raw id>`, dated by
+ * `created`.
  *
  * @param options {object}
- * @param options.storageId {string}   Storage ID (file name without extension).
+ * @param options.typeLabel {string}   The storage ID type label: `ed25519`,
+ *   `ecdsa-p256`, `x25519`, `ml-dsa-44`, `hmac`, `aes256`, ...
  * @param options.data {object}   The exported key to store.
- * @param options.now {Date}   Creation time, recorded in the sidecar.
- * @param options.options {object}   The `key create` options carrying the
+ * @param options.options {object}   The command options carrying the
  *   optional `handle` and `description`.
+ * @param [options.created] {string}   Creation time, recorded in the sidecar.
+ *   Defaults to now.
  * @returns {Promise<void>}
  */
 async function saveCreatedKey({
-  storageId,
+  typeLabel,
   data,
-  now,
-  options
+  options,
+  created = new Date().toISOString()
 }: {
-  storageId: string
-  data: object
-  now: Date
+  typeLabel: string
+  data: { id?: string; publicKeyMultibase?: string }
   options: { handle?: string; description?: string }
+  created?: string
 }): Promise<void> {
+  const storageId = keyStorageId({
+    date: created.slice(0, 10),
+    typeLabel,
+    exported: data
+  })
   const filePath = await saveToCollection({
     collection: COLLECTION,
     storageId,
@@ -140,7 +159,7 @@ async function saveCreatedKey({
   await writeCreateMeta({
     collection: COLLECTION,
     storageId,
-    created: now.toISOString(),
+    created,
     handle: options.handle,
     description: options.description
   })
@@ -184,15 +203,11 @@ export async function runCreate(options: {
     })
     const exported = await keyPair.export({ publicKey: true, secretKey: true })
     if (options.save) {
-      const now = new Date()
-      const date = now.toISOString().slice(0, 10)
-      // An ML-DSA publicKeyMultibase is too long for a file name, so the
-      // storage ID ends with the short key id derived from it.
-      const keyId = MldsaMultikey.publicKeyMultibaseToKeyId({
-        publicKeyMultibase: keyPair.publicKeyMultibase
+      await saveCreatedKey({
+        typeLabel: mldsaAlgorithm.toLowerCase(),
+        data: exported,
+        options
       })
-      const storageId = `${date}-${mldsaAlgorithm.toLowerCase()}-${keyId}`
-      await saveCreatedKey({ storageId, data: exported, now, options })
     }
     const output = options.withSeed
       ? { secretKeySeed, keyPair: exported }
@@ -210,14 +225,11 @@ export async function runCreate(options: {
       })
       const exported = await exportStoredKey(keyPair)
       if (options.save) {
-        const now = new Date()
-        const date = now.toISOString().slice(0, 10)
-        const rawId = exported.id ?? keyPair.publicKeyMultibase
-        const storageId = `${date}-${options.type}-${rawId}`.replaceAll(
-          ':',
-          '_'
-        )
-        await saveCreatedKey({ storageId, data: exported, now, options })
+        await saveCreatedKey({
+          typeLabel: options.type,
+          data: exported,
+          options
+        })
       }
       const output = options.withSeed
         ? { secretKeySeed, keyPair: exported }
@@ -246,15 +258,11 @@ export async function runCreate(options: {
       const keyPair = await EcdsaMultikey.generate({ curve })
       const exported = await exportStoredKey(keyPair)
       if (options.save) {
-        const now = new Date()
-        const date = now.toISOString().slice(0, 10)
-        const rawId = exported.id ?? exported.publicKeyMultibase
-        const curveLabel = curve.replace('-', '').toLowerCase()
-        const storageId = `${date}-ecdsa-${curveLabel}-${rawId}`.replaceAll(
-          ':',
-          '_'
-        )
-        await saveCreatedKey({ storageId, data: exported, now, options })
+        await saveCreatedKey({
+          typeLabel: ecdsaTypeLabel({ curve }),
+          data: exported,
+          options
+        })
       }
       console.log(JSON.stringify(exported, null, 2))
       return 0
@@ -266,11 +274,7 @@ export async function runCreate(options: {
       const keyPair = await generateX25519Key({ seedBytes })
       const exported = await exportStoredKey(keyPair)
       if (options.save) {
-        const now = new Date()
-        const date = now.toISOString().slice(0, 10)
-        const rawId = exported.id ?? exported.publicKeyMultibase
-        const storageId = `${date}-x25519-${rawId}`.replaceAll(':', '_')
-        await saveCreatedKey({ storageId, data: exported, now, options })
+        await saveCreatedKey({ typeLabel: 'x25519', data: exported, options })
       }
       const output = options.withSeed
         ? { secretKeySeed, keyPair: exported }
@@ -290,10 +294,7 @@ export async function runCreate(options: {
       const hmac = await SHA256HMACKey.generate()
       const exported = await hmac.export({ secretKey: true })
       if (options.save) {
-        const now = new Date()
-        const date = now.toISOString().slice(0, 10)
-        const storageId = `${date}-hmac-${exported.id}`.replaceAll(':', '_')
-        await saveCreatedKey({ storageId, data: exported, now, options })
+        await saveCreatedKey({ typeLabel: 'hmac', data: exported, options })
       }
       console.log(JSON.stringify(exported, null, 2))
       return 0
@@ -321,10 +322,7 @@ export async function runCreate(options: {
         .digest('hex')}`
       const exported = { id, type: 'Multikey', secretKeyMultibase }
       if (options.save) {
-        const now = new Date()
-        const date = now.toISOString().slice(0, 10)
-        const storageId = `${date}-aes256-${id}`.replaceAll(':', '_')
-        await saveCreatedKey({ storageId, data: exported, now, options })
+        await saveCreatedKey({ typeLabel: 'aes256', data: exported, options })
       }
       console.log(JSON.stringify(exported, null, 2))
       return 0
@@ -523,38 +521,8 @@ export async function runShow(options: {
     // A symmetric AES-256 KEK (a Multikey with a secretKeyMultibase and no
     // public half); show only its safe fields, never the secret material.
     publicKey = { id: storedKey.id, type: 'Multikey' }
-  } else if (
-    (storedKey as { type?: string }).type === 'X25519KeyAgreementKey2020'
-  ) {
-    publicKey = await (
-      await X25519KeyAgreementKey2020.from(storedKey)
-    ).export({ publicKey: true })
-  } else if (
-    isMldsaPublicKeyMultibase({
-      publicKeyMultibase: storedKey.publicKeyMultibase
-    })
-  ) {
-    publicKey = await (
-      await MldsaMultikey.from({ key: storedKey })
-    ).export({ publicKey: true })
-  } else if (
-    isEcdsaPublicKeyMultibase({
-      publicKeyMultibase: storedKey.publicKeyMultibase
-    })
-  ) {
-    publicKey = await (
-      await EcdsaMultikey.from(storedKey)
-    ).export({
-      publicKey: true,
-      secretKey: false
-    })
   } else {
-    publicKey = await (
-      await Ed25519VerificationKey.from(storedKey)
-    ).export({
-      publicKey: true,
-      secretKey: false
-    })
+    publicKey = await exportKey({ storedKey, publicOnly: true })
   }
   console.log(JSON.stringify(publicKey, null, 2))
   return 0
@@ -652,20 +620,164 @@ export async function runRemove(options: { id: string }): Promise<number> {
 }
 
 /**
- * Exports a key by ID in the requested format.
+ * Prints a locally stored asymmetric key pair (resolved by fingerprint or
+ * handle) to stdout: the stored key JSON with its secret half by default, the
+ * public half with `--public`, or a JWK with `--format jwk`.
  *
  * @param options {object}
- * @param options.keyId {string}   The key to export.
- * @param options.format {string}   Export format (jwk|multibase).
+ * @param options.id {string}   The publicKeyMultibase fingerprint or handle.
+ * @param [options.format] {string}   Export format: multibase or jwk.
+ * @param [options.public] {boolean}   Export the public half only.
  * @returns {Promise<number>}   The process exit code.
  */
 export async function runExport(options: {
-  keyId: string
-  format: string
+  id: string
+  format?: string
+  public?: boolean
 }): Promise<number> {
-  console.error(`Exporting key ${options.keyId} (format: ${options.format})`)
-  // TODO: implement
-  return 0
+  const resolved = await resolveRefOrReport({
+    resolve: ref => resolveKeyRef({ ref }),
+    ref: options.id,
+    noun: 'key'
+  })
+  if (!resolved) {
+    return 1
+  }
+  try {
+    const exported = await exportKey({
+      storedKey: resolved.key,
+      format: options.format,
+      publicOnly: options.public
+    })
+    console.log(JSON.stringify(exported, null, 2))
+    return 0
+  } catch (err) {
+    console.error((err as Error).message)
+    return 1
+  }
+}
+
+/**
+ * Validates the `key import --created` value and returns the sidecar
+ * `created` value. A `YYYY-MM-DD` date is kept as given, and a full ISO 8601
+ * timestamp is normalized to UTC.
+ *
+ * @param options {object}
+ * @param options.created {string}
+ * @returns {string}
+ */
+function normalizeCreated({ created }: { created: string }): string {
+  const parsed = new Date(created)
+  const iso = Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+  // The date part has to be a real calendar day in both forms. `Date` rolls
+  // an impossible day in a full timestamp (February 31) over to the next month.
+  const day = created.slice(0, 10)
+  const parsedDay = new Date(day)
+  const isRealDay =
+    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    !Number.isNaN(parsedDay.getTime()) &&
+    parsedDay.toISOString().slice(0, 10) === day
+  if (isRealDay && created === day) {
+    return created
+  }
+  if (isRealDay && created[10] === 'T' && iso) {
+    return iso
+  }
+  throw new Error(
+    `Invalid --created value: ${created}. Expected a date (YYYY-MM-DD) or ` +
+      'an ISO 8601 timestamp.'
+  )
+}
+
+/**
+ * Imports an exported key pair (the stored key JSON or a JWK, from a file or
+ * stdin) into the wallet `keys/` collection, under the file name
+ * `key create --save` gives a key of that type. Refuses a key that is already
+ * stored, a public-only key, and a key whose halves do not match. Prints the
+ * public half of the imported key to stdout.
+ *
+ * @param options {object}
+ * @param [options.file] {string}   The export file; stdin when omitted.
+ * @param [options.handle] {string}   Short tag stored in the metadata sidecar.
+ * @param [options.description] {string}   Longer description for the sidecar.
+ * @param [options.created] {string}   Creation date or timestamp of the key;
+ *   defaults to now.
+ * @param [options.stdin] {Readable}   The stdin stream (a test seam).
+ * @returns {Promise<number>}   The process exit code.
+ */
+export async function runImport(options: {
+  file?: string
+  handle?: string
+  description?: string
+  created?: string
+  stdin?: Readable
+}): Promise<number> {
+  try {
+    const created =
+      options.created === undefined
+        ? new Date().toISOString()
+        : normalizeCreated({ created: options.created })
+    const bytes = await readInputBytes({
+      file: options.file,
+      stdin: options.stdin
+    })
+    const { stored, typeLabel } = await importKey({ bytes })
+    const existing = await findStoredKey({
+      fingerprint: stored.publicKeyMultibase as string
+    })
+    if (existing) {
+      console.error(
+        `This key is already stored (${existing.storageId}). Refusing to ` +
+          'overwrite it.'
+      )
+      return 1
+    }
+    // A key with an `id` is filed under that id, so a different key carrying
+    // the same id and date would take the file of the stored one.
+    const storageId = keyStorageId({
+      date: created.slice(0, 10),
+      typeLabel,
+      exported: stored
+    })
+    if ((await listCollection(COLLECTION)).includes(storageId)) {
+      console.error(
+        `A different key is already stored as ${storageId}. Refusing to ` +
+          'overwrite it.'
+      )
+      return 1
+    }
+    // `<storageId>.meta.json` is the sidecar of the key `<storageId>`, so a
+    // storage ID ending in `.meta` would be written over another key's sidecar.
+    if (storageId.endsWith('.meta')) {
+      console.error(
+        'The id of this key ends in ".meta", which is the file name of a ' +
+          'metadata sidecar. Refusing to store it.'
+      )
+      return 1
+    }
+    // The sidecar's temp file has the longest name a save writes. Check it
+    // first, so a long id cannot leave a key file without its sidecar.
+    const longestName = `${storageId}.meta.json.tmp`
+    if (Buffer.byteLength(longestName) > MAX_FILE_NAME_BYTES) {
+      console.error(
+        'The id of this key is too long for a key file name (the limit is ' +
+          `${MAX_FILE_NAME_BYTES} bytes). Refusing to store it.`
+      )
+      return 1
+    }
+    await saveCreatedKey({ typeLabel, data: stored, options, created })
+    const publicKey = await exportKey({ storedKey: stored, publicOnly: true })
+    console.log(JSON.stringify(publicKey, null, 2))
+    return 0
+  } catch (err) {
+    const { code, path } = err as NodeJS.ErrnoException
+    if (code === 'ENOENT' && path === options.file) {
+      console.error(`File not found: ${options.file}`)
+      return 1
+    }
+    console.error((err as Error).message)
+    return 1
+  }
 }
 
 export function makeKeyCommand(): Command {
@@ -762,10 +874,41 @@ export function makeKeyCommand(): Command {
 
   key
     .command('export <id>')
-    .description('Export a key by ID')
-    .option('-f, --format <format>', 'export format (jwk|multibase)', 'jwk')
-    .action((keyId: string, options: { format: string }) =>
-      runAndExit(runExport({ keyId, ...options }))
+    .description(
+      'Export a locally stored key pair, secret included (by ' +
+        'publicKeyMultibase fingerprint or handle)'
+    )
+    .option('--public', 'export the public half only')
+    .option(
+      '-f, --format <format>',
+      `export format (supported: ${EXPORT_FORMATS.join(', ')})`,
+      'multibase'
+    )
+    .action((id: string, options: { format: string; public?: boolean }) =>
+      runAndExit(runExport({ id, ...options }))
+    )
+
+  key
+    .command('import [file]')
+    .description(
+      'Import an exported key pair (stored key JSON or JWK) into local ' +
+        'wallet storage, from a file or stdin'
+    )
+    .option('--handle <handle>', 'short tag for the imported key')
+    .option(
+      '--description <description>',
+      'longer description of the imported key'
+    )
+    .option(
+      '--created <date>',
+      'creation date of the key (YYYY-MM-DD or an ISO 8601 timestamp); ' +
+        'defaults to now'
+    )
+    .action(
+      (
+        file: string | undefined,
+        options: { handle?: string; description?: string; created?: string }
+      ) => runAndExit(runImport({ file, ...options }))
     )
 
   return key

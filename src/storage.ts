@@ -347,6 +347,38 @@ export async function findStoredKey({
   return undefined
 }
 
+/**
+ * Builds the storage ID (file name without extension) of a saved key:
+ * `<date>-<type label>-<raw id>`.
+ *
+ * @param options {object}
+ * @param options.date {string}   The `YYYY-MM-DD` date prefix.
+ * @param options.typeLabel {string}   `ed25519`, `ecdsa-p256`, `x25519`,
+ *   `ml-dsa-44`, `hmac`, `aes256`, ...
+ * @param options.exported {object}   The exported key.
+ * @returns {string}
+ */
+export function keyStorageId({
+  date,
+  typeLabel,
+  exported
+}: {
+  date: string
+  typeLabel: string
+  exported: { id?: string; publicKeyMultibase?: string }
+}): string {
+  const { publicKeyMultibase } = exported
+  // An ML-DSA publicKeyMultibase is too long for a file name, so the
+  // storage ID ends with the short key id derived from it.
+  const rawId =
+    publicKeyMultibase && isMldsaPublicKeyMultibase({ publicKeyMultibase })
+      ? publicKeyMultibaseToKeyId({ publicKeyMultibase })
+      : (exported.id ?? publicKeyMultibase)
+  // The id of an imported key is caller-supplied, so path separators are
+  // replaced along with the colons to keep the file inside the collection.
+  return sanitizeStorageId(`${date}-${typeLabel}-${rawId}`)
+}
+
 function getDidsDir(): string {
   return process.env.DIDS_DIR ?? join(getWalletDir(), 'dids')
 }

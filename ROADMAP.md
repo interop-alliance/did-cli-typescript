@@ -280,35 +280,20 @@ public keys and hashed them itself.
 
 ## `key`
 
-### CLI-39: Implement `key export` and `key import`
+### CLI-42: JWK export and import for X25519 keys
 
 - status: todo
-- priority: medium
+- priority: low
 - labels: key
 - acceptance:
-  - [ ] The export format is decided (see the open question below) and
-        documented in the README
-  - [ ] `key export <key>` writes the stored key pair, secret included, for
-        every type `key create` produces (Ed25519, ECDSA, X25519, ML-DSA). The
-        `// TODO: implement` stub in `runExport` (`src/commands/key.ts`) is gone
-  - [ ] `key export --public` writes the public half only
-  - [ ] `key import <file>` (and stdin) stores a key pair under the same file
-        name `key create --save` would have given it, and accepts `--handle`
-  - [ ] `key import` refuses to overwrite a stored key and rejects a file whose
-        public and secret halves do not match
-  - [ ] An exported key imports into an empty wallet and signs identically.
-        Tests cover the round trip for each key type
+  - [ ] `@interop/x25519-key-agreement-key` exports JWK conversion
+  - [ ] `key export --format jwk` and `key import` handle x25519 keys through it
+  - [ ] A round-trip test covers an x25519 key
 
-`key export` is registered today but its action is a stub that prints a line
-and exits 0. There is no `key import` subcommand.
-
-Open question, to settle before coding: the export format. The plain option is
-the stored Multikey JSON as `key show` would print it with the secret included,
-which needs no new convention. A passphrase-protected export would be a new
-wire format and needs its own decision.
-
-Out of scope: exporting a DID together with its keys, and the
-`<did>.update-keys.json` files of a did:webvh or did:vh.
+discovered-from: CLI-39. `key export --format jwk` refuses x25519 keys, and
+`key import` refuses an OKP/X25519 JWK. `@interop/x25519-key-agreement-key` has
+no `toJwk` or `fromJwk`. The conversion belongs in that package (an in-house
+change), not in the CLI.
 
 ## Someday / Maybe
 

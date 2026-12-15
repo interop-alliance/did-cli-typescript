@@ -43,6 +43,18 @@ export function normalizeEcdsaCurve({
 }
 
 /**
+ * The type label of an ecdsa key in a key storage ID, e.g. `ecdsa-p256` for
+ * the `P-256` curve.
+ *
+ * @param options {object}
+ * @param options.curve {string}   the canonical curve identifier
+ * @returns {string}
+ */
+export function ecdsaTypeLabel({ curve }: { curve: string }): string {
+  return `ecdsa-${curve.replace('-', '').toLowerCase()}`
+}
+
+/**
  * Detects whether an exported key is an ecdsa Multikey from its
  * `publicKeyMultibase` header. Both ed25519 and ecdsa keys export with
  * `type: "Multikey"`, so the multibase prefix is what distinguishes them: ecdsa

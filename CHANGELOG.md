@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `key export` default `--format` is now `multibase` (the stub defaulted to
+  `jwk`).
 - `did create webvh` writes a new log under method version `did:webvh:1.1`
   (was `did:webvh:1.0`). Existing 1.0 logs keep working.
 - `rotate-keys --with-seed` refuses a seed-derived key that any entry of the
@@ -12,6 +14,11 @@
   and the update keys file unchanged.
 
 ### Added
+
+- `key export <id>` prints a stored key pair as JSON. `--public` prints the
+  public half only. `--format multibase|jwk` picks the stored key JSON
+  (default) or a JWK. `key import [file]` stores an exported key pair from a
+  file or stdin, with `--handle`, `--description` and `--created`.
 
 - `--src <url>` on the did:vh update commands (`did add-key`,
   `did add-service`, `did remove-service` and `did webvh rotate-keys`,

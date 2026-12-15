@@ -88,6 +88,38 @@ export async function loadStoredSigner({
 }
 
 /**
+ * Tells the type of a stored asymmetric key, or `undefined` for a key with no
+ * public half (a symmetric key). An X25519 key is told by its `type`. Ed25519,
+ * ecdsa and ML-DSA keys all export as `type: "Multikey"`, so the multibase
+ * header is what tells them apart; anything that is not ecdsa or ML-DSA is
+ * treated as ed25519.
+ *
+ * @param options {object}
+ * @param options.key {object}   The stored key.
+ * @returns {KeyType | 'x25519' | undefined}
+ */
+export function storedKeyTypeOf({
+  key
+}: {
+  key: { type?: string; publicKeyMultibase?: string }
+}): KeyType | 'x25519' | undefined {
+  const { publicKeyMultibase } = key
+  if (typeof publicKeyMultibase !== 'string' || !publicKeyMultibase) {
+    return undefined
+  }
+  if (key.type === 'X25519KeyAgreementKey2020') {
+    return 'x25519'
+  }
+  if (isMldsaPublicKeyMultibase({ publicKeyMultibase })) {
+    return 'ml-dsa'
+  }
+  if (isEcdsaPublicKeyMultibase({ publicKeyMultibase })) {
+    return 'ecdsa'
+  }
+  return 'ed25519'
+}
+
+/**
  * Imports a stored key pair with the key class its type calls for and derives
  * a signer from it. Ed25519, ecdsa and ML-DSA keys all export with
  * `type: "Multikey"`, so the multibase prefix is what tells them apart: ecdsa
@@ -104,19 +136,12 @@ export async function signerForStoredKey({
 }: {
   storedKey: StoredKeyPair
 }): Promise<StoredSigner> {
-  if (
-    isEcdsaPublicKeyMultibase({
-      publicKeyMultibase: storedKey.publicKeyMultibase
-    })
-  ) {
+  const keyType = storedKeyTypeOf({ key: storedKey })
+  if (keyType === 'ecdsa') {
     const keyPair = await EcdsaMultikey.from(storedKey)
     return { signer: keyPair.signer(), keyType: 'ecdsa' }
   }
-  if (
-    isMldsaPublicKeyMultibase({
-      publicKeyMultibase: storedKey.publicKeyMultibase
-    })
-  ) {
+  if (keyType === 'ml-dsa') {
     const keyPair = await MldsaMultikey.from({ key: storedKey })
     return {
       signer: keyPair.signer(),
