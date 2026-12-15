@@ -3264,6 +3264,35 @@ describe('di did', () => {
       }
     })
 
+    it('refuses --src for a did:web DID and adds no key', async () => {
+      const didsDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
+      process.env.DIDS_DIR = didsDir
+      try {
+        await makeDidCommand().parseAsync(
+          ['create', 'web', '--url', 'https://example.com', '--save'],
+          { from: 'user' }
+        )
+        const did = JSON.parse(logs[0]).id
+        const docPath = join(didsDir, 'web', `${did}.json`)
+        const before = await readFile(docPath, 'utf8')
+        logs.length = 0
+        errors.length = 0
+
+        await makeDidCommand().parseAsync(
+          ['add-key', did, '--src', 'https://example.com/dids'],
+          { from: 'user' }
+        )
+        assert.equal(exitCode, 1)
+        assert.ok(
+          errors.join('\n').includes('--src is only supported for did:vh'),
+          errors.join('\n')
+        )
+        assert.equal(await readFile(docPath, 'utf8'), before)
+      } finally {
+        await rm(didsDir, { recursive: true })
+      }
+    })
+
     it('wires an x25519 key into keyAgreement only', async () => {
       const didsDir = await mkdtemp(join(tmpdir(), 'did-cli-test-'))
       process.env.DIDS_DIR = didsDir
@@ -3428,6 +3457,42 @@ describe('di did', () => {
         updateKeysPath: join(didsDir, 'webvh', `${did}.update-keys.json`)
       }
     }
+
+    it('did:web add-service and remove-service refuse --src', async () => {
+      const { didsDir, did, docPath } = await createSavedWeb()
+      try {
+        const before = await readFile(docPath, 'utf8')
+        const commands = [
+          [
+            'add-service',
+            did,
+            '--id',
+            'dwn',
+            '--type',
+            'LinkedDomains',
+            '--endpoint',
+            'https://example.com'
+          ],
+          ['remove-service', did, '--id', 'dwn']
+        ]
+        for (const args of commands) {
+          exitCode = undefined
+          errors.length = 0
+          await makeDidCommand().parseAsync(
+            [...args, '--src', 'https://example.com/dids'],
+            { from: 'user' }
+          )
+          assert.equal(exitCode, 1)
+          assert.ok(
+            errors.join('\n').includes('--src is only supported for did:vh'),
+            errors.join('\n')
+          )
+          assert.equal(await readFile(docPath, 'utf8'), before)
+        }
+      } finally {
+        await rm(didsDir, { recursive: true })
+      }
+    })
 
     it('did:web add-service appends an entry (bare fragment id expanded)', async () => {
       const { didsDir, did, docPath } = await createSavedWeb()

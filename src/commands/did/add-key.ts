@@ -80,6 +80,13 @@ export async function runAddKeyForRef({
   }
   const targetDid = resolved ?? didRef
   if (!isLogBackedDid(targetDid)) {
+    if (src !== undefined) {
+      console.error(
+        `--src is only supported for did:vh. A ${methodOf(targetDid)} DID ` +
+          'has no log to check.'
+      )
+      return 1
+    }
     return runAddKey({ did: targetDid, ...keyOptions })
   }
 
