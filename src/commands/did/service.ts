@@ -316,6 +316,13 @@ export async function dispatchServiceUpdate({
   }
   const did = resolved ?? ref
   if (did.startsWith('did:web:')) {
+    if (src !== undefined) {
+      console.error(
+        '--src is only supported for did:vh. A did:web DID has no log to ' +
+          'check.'
+      )
+      return 1
+    }
     return runWebServiceUpdate({ did, transform })
   }
   if (isLogBackedDid(did)) {

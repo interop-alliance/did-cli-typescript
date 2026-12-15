@@ -18,7 +18,8 @@
   `replace-key` and `set-purpose`, with their `did vh` forms). It runs the
   fast-forward check against the log served at `<url>/did.jsonl` before
   signing. Without it, no check runs. A 404 at that address passes with a note
-  on stderr. It is refused on a did:webvh and with `--offline`.
+  on stderr. It is refused on a did:webvh, on a DID with no log (such as
+  did:web) and with `--offline`.
 
 - ML-DSA update keys for did:webvh and did:vh. `--update-key-type` on
   `did create webvh` and `did create vh` takes `ed25519` (default),
